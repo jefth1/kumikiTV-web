@@ -255,3 +255,5 @@ header{padding-top:3.3vh}
 #inicio:not(.inside) main{padding-top:clamp(116px,23svh,255px)}
 #inicio:not(.inside):before{height:clamp(208px,34svh,390px)}
 }
+
+#allowHTTP{display:block;width:100%;white-space:normal;height:auto;padding:.75em;margin-bottom:1rem;font-size:1rem}

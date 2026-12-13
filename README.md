@@ -18,7 +18,7 @@ El servidor privado admite dominios HTTPS públicos y requiere una clave secreta
 
 ## Límites
 
-No se convierten códecs. Una pista AC3, un video HEVC o ciertos archivos MKV pueden fallar según el dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
+La versión alojada no convierte códecs. Una pista AC3, un video HEVC o ciertos archivos MKV pueden fallar según el dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
 
 El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist Mono incluyen su licencia OFL. Se usan hls.js 1.7.5 y mpegts.js 1.8.2 bajo demanda, con sus licencias en dist/assets.
 
@@ -26,4 +26,8 @@ El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist
 
 Con Node.js 22 o posterior, ejecuta `node preview.mjs` desde la raíz del proyecto y abre http://127.0.0.1:8775/. No hace falta instalar dependencias. Los cambios en `dist/estilo.css` se aplican sin recargar la sesión. Al guardar HTML, JavaScript o recursos de la interfaz se recarga la página y se reinicia la sesión. Para detener la vista, usa Ctrl+C en la terminal que la inició.
 
-Esta vista sirve solo la interfaz y permite conexiones directas. Las funciones privadas de `worker.mjs` requieren el entorno de Sites. La vista local no sube archivos a GitHub ni publica cambios en el servidor.
+La vista local ejecuta el conector IPTV en tu computadora y usa FFmpeg para convertir películas y episodios MKV a MP4 fragmentado con H.264 y AAC. Para esta función necesitas FFmpeg en el PATH, con soporte para libx264. La conversión se realiza mientras ves el video, con ancho máximo de 1280 píxeles, con la primera pista de audio. La duración indicada y la búsqueda pueden ser limitadas. No se sube el video a GitHub ni se escribe un archivo de video en disco.
+
+## Redirecciones de medios
+
+La cuenta requiere HTTPS. Si el proveedor redirige a un servidor de video por HTTP, se intenta primero HTTPS. Si falla, puedes autorizar HTTP para la sesión desde el aviso del reproductor. Esto puede exponer el enlace temporal y la señal a la red. No lo uses en redes que no sean de confianza. Se rechazan destinos de red reservados y enlaces HTTP que incluyan el usuario o la contraseña en texto reconocible. Para revocar la autorización, cierra la sesión.

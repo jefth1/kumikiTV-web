@@ -250,6 +250,9 @@ function getHls(){
  });
  return library;
 }
+const localMode=location.hostname==='127.0.0.1'&&location.port==='8775';
+if(localMode)$('privacidad').textContent='Esta vista usa tu computadora para conectarse al proveedor y convertir películas MKV.';
+let lastIssue=null;
 let transport=null,attempt=0,connected=false,connectAbort,variants=[];
 async function getTransport(){
  if(window.mpegts)return window.mpegts;
@@ -262,8 +265,8 @@ async function getTransport(){
 function sources(item){
  if(!item.kind)return [()=>({src:item.url,hls:item.hls,ts:/\.ts(?:[?#]|$)/i.test(item.local?item.name:item.url)})];
  const exts=item.kind==='live'?[item.ext,item.ext==='ts'?'m3u8':'ts']:[item.ext];
- const relay=account.relayed();
- const routes=relay?[true,false]:[false,true];
+ const relay=account.relayed()||localMode;
+ const routes=account.allowsHTTP()?[true]:relay?[true,false]:[false,true];
  return exts.flatMap(ext=>routes.map(via=>async signal=>{
    if(via&&!account.relayed()&&!await account.bridge(signal))return null;
    return account.stream(item,ext,via);
@@ -278,13 +281,49 @@ function reset(){
  video.pause();video.removeAttribute('src');video.load();
  $('estado').textContent='';$('tiempo').textContent='';$('seek').hidden=true;
 }
+function signalIssue(code,description){
+ const problems={
+   401:'La sesión o la cuenta no está autorizada. Vuelve a iniciar sesión.',
+   403:'El servidor de video denegó el acceso (403). Si usas la web publicada, prueba la versión local desde tu computadora.',
+   404:'El proveedor no encontró esta señal (404).',
+   409:'Ya se está convirtiendo otro video. Cierra la otra reproducción e inténtalo de nuevo.',
+   416:'El servidor no permite saltar a esa parte del video.',
+   422:'El proveedor no devolvió el tipo de señal solicitado.',
+   426:'Tu proveedor redirige el video a HTTP y su servidor rechazó la conexión HTTPS.',
+   429:'El proveedor limitó temporalmente las solicitudes.',
+   451:'Se bloqueó un enlace HTTP que contenía datos de tu cuenta.',
+   502:'No se recibió video del proveedor. Intenta otra señal.',
+   504:'El servidor de video no respondió a tiempo.',
+   525:'No se pudo establecer una conexión segura con el servidor de video.'
+ };
+ if(code&&(!lastIssue||![426,451].includes(lastIssue.code)))lastIssue={code,reason:description||problems[code]||'El servidor de video respondió con el código '+code+'.'};
+}
+async function videoFailure(src,id,code){
+ if(id!==token)return;
+ if(src.relay&&src.src.startsWith(location.origin+'/stream/')){
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),4500);
+   try{
+     const r=await fetch(src.src,{headers:{Range:'bytes=0-1023','X-Kumiki-Diagnosis':'1'},signal:controller.signal,cache:'no-store'});
+     if(!r.ok){
+       const json=await r.json().catch(()=>null);
+       if(token===id)signalIssue(r.status,json?.error);
+     }else await r.body?.cancel();
+   }catch{}finally{clearTimeout(timer)}
+ }
+ if(id!==token)return;
+ const mkv=current?.ext?.toLowerCase()==='mkv';
+ fail(mkv&&!localMode?'El navegador no pudo leer esta película MKV. La vista local de kumikiTV en tu PC puede convertirla con FFmpeg.':
+ code===3?'El navegador no pudo decodificar el video o el audio.':mediaError);
+}
 function fail(reason=mediaError){
  if(player.hidden||activePanel==='fallo')return;
- if(!connected&&attempt+1<variants.length){
+ if(!connected&&attempt+1<variants.length&&![426,451].includes(lastIssue?.code)){
    attempt++;start(current,queue,true);return;
  }
  reset();if(dialog.open)closePanel();
- $('causa').textContent=reason;popup('fallo','No se pudo abrir');
+ $('compat').hidden=!(lastIssue?.code===426&&account&&!account.allowsHTTP());
+ $('causa').textContent=lastIssue?.reason||reason;popup('fallo','No se pudo abrir');
 }
 function play(){
  const id=token;
@@ -296,7 +335,7 @@ function play(){
  });
 }
 async function start(item,items,again=false){
- if(!again){attempt=0;variants=sources(item)}
+ if(!again){lastIssue=null;attempt=0;variants=sources(item)}
  connected=false;
  if(player.hidden){
    lastFocus=document.activeElement;video.muted=$('silencio').checked;
@@ -323,12 +362,24 @@ async function start(item,items,again=false){
    if(id!==token)return;
    if(!source){fail();return}
    const {src}=source;
+   let checking=false;
+   const diagnose=()=>{
+     if(checking||id!==token)return;
+     checking=true;clearTimeout(loadTimer);
+     videoFailure(source,id,video.error?.code);
+   };
+   video.onerror=()=>{if(video.error)diagnose()};
+   const normalPlay=()=>video.play()?.catch(e=>{
+     if(id!==token||e.name==='AbortError')return;
+     if(e.name==='NotAllowedError'){clearTimeout(loadTimer);$('estado').textContent='Pulsa reproducir para empezar';reveal()}
+     else diagnose();
+   });
    if(source.ts){
      const lib=await getTransport();
      if(id!==token)return;
      if(lib?.getFeatureList().mseLivePlayback){
        const engine=transport=lib.createPlayer({type:'mpegts',isLive:true,url:src},{enableWorker:false,enableStashBuffer:false,lazyLoad:false,autoCleanupSourceBuffer:true});
-       engine.on(lib.Events.ERROR,()=>{if(id===token)fail('No se pudo leer la señal MPEG-TS. Comprueba el formato del canal y las conexiones activas.')});
+       engine.on(lib.Events.ERROR,(_,detail,info)=>{if(id===token){if(source.relay&&info?.code>0)signalIssue(info.code);diagnose()}});
        engine.attachMediaElement(video);engine.load();play();return;
      }
    }
@@ -340,6 +391,7 @@ async function start(item,items,again=false){
        let recovered=false;
        engine.on(Hls.Events.ERROR,(_,data)=>{
          if(!data.fatal||id!==token)return;
+         if(source.relay&&data.response?.code)signalIssue(data.response.code);
          if(!recovered&&data.type===Hls.ErrorTypes.MEDIA_ERROR){recovered=true;engine.recoverMediaError()}
          else fail(data.response?.code?'El servidor rechazó la señal (código '+data.response.code+'). Prueba otro canal o revisa la cuenta.':mediaError);
        });
@@ -349,9 +401,20 @@ async function start(item,items,again=false){
      }
      if(!native){fail('Este dispositivo no admite HLS. Prueba con un navegador actualizado.');return}
    }
-   video.src=src;play();
+   video.src=src;normalPlay();
  }catch{if(id===token)fail()}
 }
+$('allowHTTP').onclick=async()=>{
+ if(!account||!current||activePanel!=='fallo')return;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),22000);
+ const id=token;
+ $('allowHTTP').disabled=true;
+ try{
+   const ok=await account.bridge(ctrl.signal,true);
+   if(ok&&id===token&&activePanel==='fallo')$('retry').click();
+ }catch(e){if(id===token)message(explain(e))}
+ finally{clearTimeout(timer);$('allowHTTP').disabled=false}
+};
 $('retry').onclick=()=>{dialog.close();activePanel='';start(current,queue)};
 function stop(){
  if(player.hidden)return;

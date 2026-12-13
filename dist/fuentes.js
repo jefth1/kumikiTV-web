@@ -95,7 +95,7 @@ const Fuentes=(()=>{
    if(!user||!password||[user,password].some(v=>v==='.'||v==='..'))throw new Aviso('Verifica el usuario y la contraseña.');
    origin.search='';origin.hash='';origin.pathname=origin.pathname.replace(/\/(?:player_api\.php|get\.php|xmltv\.php)?$/i,'')+'/';
    const base=origin.href;
-   let token,formats=[];
+   let token,formats=[],httpMedia=false;
    async function direct(action,args,signal){
      const api=new URL('player_api.php',base);
      api.search=new URLSearchParams({username:user,password,...(action?{action}:{}),...args});
@@ -103,11 +103,11 @@ const Fuentes=(()=>{
      if(!r.ok)throw new Aviso('El proveedor respondió con código '+r.status+'.');
      return r;
    }
-   async function bridge(signal){
+   async function bridge(signal,allow=httpMedia){
      if(!hosted)return false;
-     const info=await (await gateway({action:'login',base,user,password},signal)).json();
+     const info=await (await gateway({action:'login',base,user,password,httpMedia:allow},signal)).json();
      if(!info.token)throw new Aviso('No se pudo conectar al servidor privado.');
-     token=info.token;formats=info.formats;
+     token=info.token;formats=info.formats;httpMedia=allow;
      return true;
    }
    try{
@@ -184,7 +184,7 @@ const Fuentes=(()=>{
      }
      return rows;
    }
-   return {section,episodes,stream,bridge,relayed:()=>!!token};
+   return {section,episodes,stream,bridge,relayed:()=>!!token,allowsHTTP:()=>httpMedia};
  }
  return {url,parse,remote,local,account,Aviso};
 })();
