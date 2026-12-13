@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08091a">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https:; media-src 'self' https: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>kumikiTV · Reproductor IPTV</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="estilo.css">
+<script defer src="iconos.js"></script>
+<script defer src="fuentes.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="inicio">
+<header>
+<div class="marca"><img src="assets/logo.png" width="44" height="44" alt="">kumikiTV</div>
+<nav><button id="home" aria-current="page">Reproductor</button><button id="fav">Mi lista <i data-icon="heart"></i></button></nav>
+<div class="derecha"><time id="hora"></time><button class="icon" id="ajustes" aria-label="Ajustes" title="Ajustes"><i data-icon="gear"></i></button></div>
+</header>
+<main>
+<section id="entrada">
+<h1>¿Qué quieres ver?</h1>
+<p>Pega el enlace de un video, canal o lista IPTV.</p>
+<form id="abrir" autocomplete="off">
+<div class="campo"><i data-icon="link"></i><input id="url" aria-label="Enlace de video, canal o lista IPTV" placeholder="https://..." inputmode="url" autocapitalize="none" spellcheck="false" maxlength="8192"><button type="button" class="icon" aria-label="Pegar enlace" title="Pegar enlace" id="pegar"><i data-icon="clip"></i></button></div>
+<button class="primary" id="go"><i data-icon="play"></i>Reproducir</button>
+</form>
+<div class="opciones">
+<button class="outline" id="archivo"><i data-icon="folder"></i>Abrir archivo</button>
+<input type="file" id="file" hidden accept=".m3u,.m3u8,.txt,video/*,audio/*">
+<button class="outline" id="xtream"><i data-icon="server"></i>Xtream Codes</button>
+<button class="outline" id="volver" hidden><i data-icon="list"></i>Canales</button>
+</div>
+<div class="aviso" role="status" id="mensaje"></div>
+</section>
+<section id="catalogo" hidden>
+<div class="row"><h1 id="titulo"></h1><button class="icon" id="cerrarLista" aria-label="Volver al inicio"><i data-icon="x"></i></button></div>
+<div class="filtros"><input type="search" id="buscar" placeholder="Buscar por nombre" aria-label="Buscar por nombre"><select id="grupo" aria-label="Categoría"></select></div>
+<div id="canales"></div>
+<div class="row pag"><button class="outline" id="antes">Anterior</button><span id="total" role="status"></span><button class="outline" id="despues">Siguiente</button></div>
+</section>
+</main>
+<footer><span><i data-icon="shield"></i>Sin historial en este dispositivo</span><button id="ayuda"><i data-icon="keyboard"></i>Controles</button></footer>
+</div>
+<section id="player" aria-label="Reproductor de video" hidden>
+<video id="video" playsinline preload="metadata" tabindex="0" aria-label="Video"></video>
+<div id="osd">
+<div class="row top"><button class="icon" id="salir" aria-label="Cerrar reproductor"><i data-icon="x"></i></button><strong id="nombre"></strong><button class="icon" id="corazon" aria-label="Mi lista"><i data-icon="heart"></i></button></div>
+<div class="bottom">
+<input type="range" id="seek" aria-label="Posición" min="0" max="1000" value="0">
+<div class="bar">
+<button class="icon" id="prev" aria-label="Canal anterior"><i data-icon="prev"></i></button>
+<button class="icon" id="play" aria-label="Reproducir"><i data-icon="play"></i></button>
+<button class="icon" id="next" aria-label="Canal siguiente"><i data-icon="next"></i></button>
+<button class="icon" id="mute" aria-label="Silenciar"><i data-icon="volume"></i></button>
+<input type="range" id="vol" aria-label="Volumen" min="0" max="1" step="0.05" value="1">
+<span id="tiempo"></span>
+<button class="icon" id="guia" aria-label="Ver lista"><i data-icon="list"></i></button>
+<button class="icon" id="tracks" aria-label="Pistas y calidad"><i data-icon="gear"></i></button>
+<button class="icon" id="full" aria-label="Pantalla completa"><i data-icon="full"></i></button>
+</div></div>
+</div>
+<div id="estado" role="status"></div>
+</section>
+<dialog id="panel" aria-labelledby="panelTitle">
+<div class="row"><h2 id="panelTitle"></h2><button id="cerrar" class="icon" aria-label="Cerrar"><i data-icon="x"></i></button></div>
+<form id="cuenta" autocomplete="off" hidden>
+<label>Servidor HTTPS<input id="server" type="url" required placeholder="https://proveedor.com:443" maxlength="2048" spellcheck="false"></label>
+<label>Usuario<input id="usuario" required maxlength="256" autocapitalize="none" spellcheck="false"></label>
+<label>Contraseña<input id="clave" type="password" required maxlength="256" autocomplete="off"></label>
+<label>Catálogo<select id="tipo"><option value="live">TV en vivo</option><option value="vod">Películas</option></select></label>
+<p>Usa solo un servidor de confianza. Xtream incluye tus datos de acceso en las solicitudes al proveedor.</p>
+<button class="primary">Conectar</button>
+</form>
+<div id="config" hidden>
+<label class="check"><input id="tv" type="checkbox">Modo TV · controles grandes</label>
+<label class="check"><input id="silencio" type="checkbox">Iniciar sin sonido</label>
+<label class="check"><input id="native" type="checkbox">Preferir HLS nativo cuando esté disponible</label>
+<p>Las listas, favoritos y ajustes duran hasta que recargues o cierres la página. Las fuentes reciben tus solicitudes directamente.</p>
+<button class="outline" id="limpiar">Vaciar sesión</button>
+</div>
+<div id="manual" hidden>
+<p>Abre un enlace HTTPS de video o audio, una señal HLS (.m3u8) o una lista M3U. El proveedor debe permitir la reproducción web. También puedes abrir un archivo de tu equipo.</p>
+<dl><dt>Flechas</dt><dd>Mover el foco</dd><dt>OK / Enter</dt><dd>Seleccionar</dd><dt>Esc / Atrás</dt><dd>Volver</dd><dt>Espacio / K</dt><dd>Pausa o reproducción</dd><dt>CH + / −</dt><dd>Cambiar de canal</dd><dt>0 – 9</dt><dd>Número de canal</dd><dt>F / M</dt><dd>Pantalla completa / silencio</dd></dl>
+<p>En el video, toca para mostrar controles. Con el foco en el video usa ↑ ↓ para cambiar de canal en vivo. En videos, usa ← → para saltar 10 segundos y ↓ para enfocar los controles.</p>
+</div>
+<div id="pistas" hidden>
+<label>Calidad<select id="quality"></select></label>
+<label>Audio<select id="audio"></select></label>
+<label>Subtítulos<select id="subs"></select></label>
+<p id="info"></p>
+</div>
+<div id="fallo" hidden><p id="causa"></p><button class="primary" id="retry">Reintentar</button></div>
+<div role="status" class="aviso" id="errorPanel"></div>
+</dialog>
+</body></html>
