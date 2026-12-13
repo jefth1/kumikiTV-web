@@ -1,18 +1,23 @@
 # kumikiTV Web
 
-Abre dist/index.html en un navegador reciente o sirve el contenido de dist desde un sitio HTTPS. Para desarrollo local en esta carpeta, ejecuta `python3 -m http.server 8775 --bind 127.0.0.1 --directory dist` y visita http://127.0.0.1:8775/. No hay instalación ni compilación. La vista desde archivo puede tener restricciones de portapapeles o de origen.
+En la página privada, escribe la URL HTTPS de tu proveedor Xtream Codes, usuario y contraseña. Incluye el puerto si el proveedor lo indica. No pegues una contraseña dentro de la URL. Se verifica la cuenta antes de solicitar las secciones de TV en vivo, películas y series.
 
-## Fuentes
-- Pega una URL HTTPS de audio o video compatible con el navegador, una lista M3U o un manifiesto HLS. Un enlace a una página de video no es un enlace directo.
-- Abre archivos locales de video, audio o listas con enlaces HTTPS absolutos. Los manifiestos HLS requieren su URL de origen. Límite de lista de 16 MiB y 40 000 entradas.
-- Para Xtream Codes usa la base HTTPS del servidor de confianza, usuario y contraseña. Incluye TV en vivo por HLS y películas según el contenedor y los códecs del equipo. No incluye un catálogo propio, guía de programación ni sección de series.
-- Para listados y reproducción por hls.js el proveedor necesita permitir CORS, incluidos segmentos y claves de HLS. No se retransmiten señales ni se convierten códecs. No se admiten páginas con DRM o servicios que requieran encabezados personalizados.
+## Uso
 
-## Controles
-Pulsa Controles para ver las teclas. Las flechas mueven el foco y Enter selecciona. En los selectores, izquierda y derecha cambian de opción. Al reproducir, usa CH +/−, Re Pág y Av Pág o números para elegir el canal de la lista filtrada. Usa Esc para volver. En TV activa los controles grandes desde Ajustes. El navegador del televisor puede reservar algunas teclas.
+- Todo reúne las tres secciones. Busca por título y filtra por categoría. Se muestran 48 títulos por página. En Series, entra en una serie y elige la temporada y el episodio.
+- El corazón guarda el título durante la sesión. Salir cierra la sesión de IPTV y limpia la vista. El acceso privado al sitio es independiente.
+- Ajustes activa controles grandes, inicio sin sonido o HLS nativo. Controles muestra los atajos. Las flechas y Enter sirven para navegar. Al reproducir, usa CH +/−, Re Pág y Av Pág o números para elegir un canal y Esc para volver.
+- La opción secundaria de enlace o archivo admite videos compatibles, listas M3U con entradas HTTPS y HLS por URL. Los enlaces libres se abren directamente desde el navegador. No hay retransmisión para esa opción.
+- En navegadores con bloqueo de reproducción automática, pulsa reproducir en el video.
 
-## Privacidad
-La aplicación no guarda historial, credenciales ni listas en almacenamiento persistente. Los favoritos duran una sesión. Vaciar sesión recarga el reproductor. El proveedor y los servidores de medios ven las peticiones y pueden registrarlas, incluidas las credenciales en URL que requiere Xtream. Usa solo fuentes de confianza. El navegador puede gestionar su propia caché y autocompletado.
+## Conexión y privacidad
 
-## Recursos
-El sello y las tipografías se tomaron del proyecto de escritorio kumikiTV. La ilustración es original para esta página. Geist y Geist Mono incluyen su licencia OFL. Se incluye hls.js 1.7.5 con su licencia en dist/assets. El reproductor se carga bajo demanda.
+El cliente intenta iniciar sesión con el proveedor directamente. Cuando es necesario, el sitio privado autentica la cuenta y pide los catálogos y las señales al proveedor desde un Worker. El servidor usa HTTPS, requiere la identidad de Sites y vincula los datos de la conexión a un token cifrado de hasta 12 horas. No hay base de datos de contraseñas. Las solicitudes de medios pueden contener el token cifrado. Las imágenes de catálogo las solicita el navegador. El proveedor, los servidores de medios y la infraestructura pueden registrar solicitudes. Utiliza solo fuentes de confianza.
+
+El servidor privado admite dominios HTTPS públicos y requiere una clave secreta KUMIKI_SESSION_KEY de 32 bytes en base64. No publiques el servidor como un servicio anónimo. Para generar el Worker con sus recursos ejecuta node build.mjs. La copia portátil dist/index.html funciona sin instalar paquetes, con acceso directo y las limitaciones de CORS. Usa la página publicada para aprovechar la conexión privada.
+
+## Límites
+
+No se convierten códecs. Una pista AC3, un video HEVC o ciertos archivos MKV pueden fallar según el dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
+
+El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist Mono incluyen su licencia OFL. Se usan hls.js 1.7.5 y mpegts.js 1.8.2 bajo demanda, con sus licencias en dist/assets.

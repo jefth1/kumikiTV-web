@@ -84,26 +84,107 @@ const Fuentes=(()=>{
    }
    return {name:file.name,url:URL.createObjectURL(file),local:true};
  }
- async function account(host,user,key,kind,signal){
-   const origin=url(host);
-   if(!user||!key||[user,key].some(v=>v==='.'||v==='..'))throw new Aviso('Verifica el usuario y la contraseña.');
-   origin.search='';origin.hash='';origin.pathname=origin.pathname.replace(/\/(?:player_api\.php|get\.php)?$/,'')+'/';
-   const api=new URL('player_api.php',origin);
-   api.search=new URLSearchParams({username:user,password:key,action:'get_'+kind+'_streams'});
-   const res=await fetch(api,{credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-   if(!res.ok)throw new Aviso('El proveedor rechazó la conexión. Revisa tus datos de acceso.');
-   let data;
-   const body=await read(res,true);
-   try{data=JSON.parse(body)}catch{throw new Aviso('El servidor no devolvió un catálogo Xtream válido.')}
-   if(!Array.isArray(data)||!data.length)throw new Aviso('No hay contenido disponible. Revisa la cuenta o cambia de catálogo.');
-   if(data.length>LIMIT)throw new Aviso('El catálogo supera los 40 000 títulos.');
-   const live=kind==='live',prefix=origin.href+(live?'live':'movie')+'/'+encodeURIComponent(user)+'/'+encodeURIComponent(key)+'/';
-   const items=data.filter(v=>v&&/^\d+$/.test(v.stream_id)).map(v=>{
-     const ext=live?'m3u8':(/^[a-z0-9]{2,6}$/i.test(v.container_extension)?v.container_extension:'mp4');
-     return {url:prefix+v.stream_id+'.'+ext,name:String(v.name||v.stream_id).slice(0,180),group:v.category_id?'Grupo '+String(v.category_id).slice(0,16):'',hls:live};
-   });
-   if(!items.length)throw new Aviso('El catálogo no tiene canales compatibles.');
-   return {items};
+ const hosted=location.hostname.endsWith('.chatgpt.site')||location.hostname==='127.0.0.1'||location.hostname==='localhost';
+ async function gateway(body,signal){
+   const response=await fetch('/api',{method:'POST',headers:{'content-type':'application/json','x-kumiki':'1'},body:JSON.stringify(body),signal,cache:'no-store',redirect:'error'});
+   if(!response.ok)throw new Aviso((await response.json().catch(()=>({}))).error||'No se pudo acceder al proveedor.');
+   return response;
+ }
+ async function account(host,user,password,signal){
+   const origin=url(/^https?:/i.test(host)?host:'https://'+host);
+   if(!user||!password||[user,password].some(v=>v==='.'||v==='..'))throw new Aviso('Verifica el usuario y la contraseña.');
+   origin.search='';origin.hash='';origin.pathname=origin.pathname.replace(/\/(?:player_api\.php|get\.php|xmltv\.php)?$/i,'')+'/';
+   const base=origin.href;
+   let token,formats=[];
+   async function direct(action,args,signal){
+     const api=new URL('player_api.php',base);
+     api.search=new URLSearchParams({username:user,password,...(action?{action}:{}),...args});
+     const r=await fetch(api,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal});
+     if(!r.ok)throw new Aviso('El proveedor respondió con código '+r.status+'.');
+     return r;
+   }
+   async function bridge(signal){
+     if(!hosted)return false;
+     const info=await (await gateway({action:'login',base,user,password},signal)).json();
+     if(!info.token)throw new Aviso('No se pudo conectar al servidor privado.');
+     token=info.token;formats=info.formats;
+     return true;
+   }
+   try{
+     const info=(await (await direct('',{},signal)).json()).user_info;
+     if(String(info?.auth)!=='1')throw new Aviso('El proveedor rechazó la cuenta. Revisa el usuario y la contraseña.');
+     if(info.status&&!/^active$/i.test(info.status))throw new Aviso('La cuenta no está activa. Verifica la vigencia con tu proveedor.');
+     formats=info.allowed_output_formats||[];
+   }catch(e){
+     if(signal.aborted||e instanceof Aviso&&/cuenta/.test(e.message))throw e;
+     if(!await bridge(signal))throw new Aviso('No se pudo validar la cuenta. Prueba la versión publicada para usar la conexión privada.');
+   }
+   async function query(action,args,signal){
+     let res;
+     if(!token){
+       try{res=await direct(action,args,signal)}
+       catch(e){if(signal.aborted||!await bridge(signal))throw e}
+     }
+     if(!res)res=await gateway({token,action,...args},signal);
+     let data;
+     try{data=JSON.parse((await read(res,true)).replace(/^\uFEFF/,''))}
+     catch(e){if(e instanceof Aviso)throw e;throw new Aviso('El proveedor devolvió datos ilegibles.')}
+     if(data?.user_info&&String(data.user_info.auth)!=='1')throw new Aviso('El proveedor rechazó la cuenta.');
+     return data;
+   }
+   function item(v,kind,groups,parent=''){
+     const id=kind==='series'?v.series_id:kind==='episode'?v.id||v.stream_id:v.stream_id;
+     if(!/^\d{1,16}$/.test(id))return null;
+     const group=groups.get(String(v.category_id))||parent||'';
+     const title=String(v.name||v.title||'Título '+id).slice(0,200);
+     let image=v.stream_icon||v.cover||v.info?.movie_image||'';
+     if(typeof image!=='string'||!/^https:\/\//i.test(image)||image.length>4096)image='';
+     const ext=kind==='live'?(/\bts\b/i.test(String(formats))&&!/m3u8/i.test(String(formats))?'ts':'m3u8'):/^[a-z0-9]{1,8}$/i.test(v.container_extension)?v.container_extension:'mp4';
+     return {kind,id:String(id),name:title,image,group,ext,url:kind+':'+id,year:String(v.year||'').slice(0,4)};
+   }
+   function stream(v,ext,relay=!!token){
+     const path={live:'live',vod:'movie',episode:'series'}[v.kind];
+     const src=relay?location.origin+'/stream/'+token+'/'+path+'/':base+path+'/'+encodeURIComponent(user)+'/'+encodeURIComponent(password)+'/';
+     return {src:src+v.id+'.'+ext,hls:ext==='m3u8',ts:ext==='ts',relay};
+   }
+   async function section(kind,signal,progress){
+     const action=kind==='series'?'get_series':'get_'+kind+'_streams';
+     let categories=[];
+     try{categories=await query('get_'+kind+'_categories',{},signal)}catch(e){if(signal.aborted)throw e}
+     const groups=new Map((Array.isArray(categories)?categories:[]).filter(Boolean).map(g=>[String(g.category_id),String(g.category_name||'').slice(0,140)]));
+     const convert=rows=>{
+       if(!Array.isArray(rows))throw new Aviso('El servidor no devolvió una lista de títulos.');
+       return rows.filter(Boolean).map(v=>item(v,kind,groups)).filter(Boolean);
+     };
+     try{return convert(await query(action,{},signal))}
+     catch(e){
+       if(signal.aborted||!groups.size||!/16 MB|demasiado grande/.test(e.message))throw e;
+       const rows=new Map();
+       for(const category_id of groups.keys()){
+         const part=convert(await query(action,{category_id},signal));
+         for(const row of part)rows.set(row.url,row);
+         progress([...rows.values()]);
+       }
+       return [...rows.values()];
+     }
+   }
+   async function episodes(series,signal){
+     const result=await query('get_series_info',{series_id:series.id},signal);
+     const rows=[];
+     for(const [season,entries] of Object.entries(result?.episodes||{})){
+       if(!Array.isArray(entries))continue;
+       for(const ep of entries){
+         if(!ep)continue;
+         const entry=item(ep,'episode',new Map(),'Temporada '+(ep.season??season));
+         if(!entry)continue;
+         entry.name=(ep.episode_num?'E'+ep.episode_num+' · ':'')+entry.name;
+         entry.image=entry.image||series.image;
+         rows.push(entry);
+       }
+     }
+     return rows;
+   }
+   return {section,episodes,stream,bridge,relayed:()=>!!token};
  }
  return {url,parse,remote,local,account,Aviso};
 })();

@@ -164,3 +164,94 @@ header{padding-top:3.3vh}
 #entrada{margin-top:max(148px,22svh)}
 }
 @media(max-width:359px){.opciones button{font-size:.82rem}}
+/* Entrada y biblioteca */
+#entrada:not(.links){width:min(32em,49vw);transform:none}
+#entrada:not(.links) h1{font-size:clamp(2.2rem,3.6vw,3.4rem)}
+#entrada:not(.links) p{font-size:1.06rem;margin:.55rem 0 1.4rem}
+#cuenta label{font-size:.97rem;color:#e4e2ed;margin:0 0 1em}
+#cuenta label input,#cuenta .campo{background:#131524ec;border-color:#777989;height:3.05em!important;color:var(--paper);font-size:1rem}
+#cuenta .campo{margin-top:.3em}
+#cuenta #clave{border:0;padding:0;margin:0;height:100%!important;flex:1;outline:none;background:none}
+#login{width:100%;margin-top:1.4em;font-size:1.05em;height:3.15em}
+#ver,#alternar{color:#d3c9ff;font-size:.94rem}
+#ver{padding:0 .5em}
+#alternar{margin:.55em auto 0}
+.links #alternar{margin:1em 0}
+#mensaje:not(:empty){position:static}
+#inicio:not(.inside) main{padding:1vh 0}
+#inicio.inside:before{background-image:linear-gradient(#07091af2,#070915e8),url(assets/costa.webp);height:100%;background-position:center}
+.inside header{gap:2em;padding:1.2rem 0}
+.inside nav{gap:1.7rem;font-size:1rem}
+.inside nav button{font-size:1.06rem}
+.inside .marca{font-size:1.7rem}
+.inside main{padding:1.6em 0 0;align-items:start}
+.inside #catalogo{width:100%;background:none;border:none;padding:0;display:grid;grid-template-columns:1fr minmax(45%,30rem);gap:.8rem;align-items:center}
+.inside #catalogo .row:first-child{min-width:0}
+.inside #catalogo h1{font-size:1.85rem;overflow-wrap:anywhere}
+.inside .filtros{margin:0}
+.inside .filtros>*{height:3rem;font-size:1rem}
+#detalle,#recargar,.pag,#canales{grid-column:1/-1}
+#detalle{color:#d3c9ff;font-size:.95em}
+#detalle:empty{display:none}
+#recargar{justify-self:start}
+.inside #canales{max-height:63vh;max-height:63svh;padding:6px;scroll-padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:1.35rem 1.1rem;scrollbar-color:#88839b transparent}
+#canales:empty{min-height:8rem}
+.inside .item{position:relative;min-width:0;border:0;display:block}
+.inside .item button:first-child{width:100%;display:flex;flex-direction:column;align-items:stretch;padding:0 0 .5rem;gap:.65em;height:100%}
+.inside .item b{position:relative;overflow:hidden;width:100%;display:grid;place-items:center;aspect-ratio:2/3;background:#222537;color:#b9b5d2;font:500 1.45em Mono,monospace}
+.inside .station b{aspect-ratio:16/10}
+.item img{position:absolute;inset:0;width:100%;height:100%;background:#1b1d2d;object-fit:cover}
+.station img{object-fit:contain;padding:1.2em}
+.inside .item span{display:block;padding:0 .35em;font-size:.97rem;font-weight:550}
+.inside .item small{margin-top:.4em;font-size:.87em;color:inherit;font-weight:400}
+.inside .item .icon{position:absolute;top:.35em;right:.35em;background:#07091bd4;border-radius:50%;width:2.5em;height:2.5em;min-width:40px;min-height:40px}
+.inside .item .icon:is(:focus,:hover){background:var(--paper)}
+.inside .item .icon[aria-pressed=true] svg{fill:var(--accent)}
+.inside footer{padding:1rem 0}
+#canales.empty{display:block}
+@media(max-width:1110px){
+.inside header{flex-wrap:wrap;gap:.6em}
+.inside nav{order:3;width:100%;overflow-x:auto;padding:.4em}
+.inside main{padding:.4rem 0}
+.inside #catalogo{display:block}
+.inside .filtros,#detalle,.pag{margin:.7em 0}
+}
+@media(max-width:800px),(max-aspect-ratio:1/1){
+#entrada:not(.links){width:min(100%,32em);margin:0 auto;padding:0 0 .6em}
+#inicio:not(.inside) main{padding-top:clamp(145px,26svh,340px);align-items:flex-end}
+#inicio:not(.inside):before{height:clamp(245px,37svh,460px);background-position:center,90% center}
+#entrada:not(.links) h1{font-size:2rem}
+#entrada:not(.links) p{margin:.35em 0 1em;font-size:1rem}
+#cuenta label{margin-bottom:.8em}
+#login{margin-top:.95rem}
+.inside nav{gap:1.2rem}
+.inside #canales{grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:1rem .8rem;max-height:57svh}
+.inside .marca{font-size:1.35em}
+.inside .derecha{gap:.3em}
+.inside time{display:none}
+.inside #catalogo h1{font-size:1.45rem}
+.inside .filtros>*{min-width:7rem;padding-left:.65rem}
+.inside .item span{font-size:.92em}
+}
+@media(max-height:520px) and (orientation:landscape){
+#inicio:not(.inside) main{padding:1rem 0}
+#inicio:not(.inside):before{height:100%}
+#entrada:not(.links){margin:0;width:54vw}
+}
+@media(min-width:801px) and (min-aspect-ratio:1/1) and (max-height:800px){
+#inicio:not(.inside) header,#inicio:not(.inside) footer{padding:1.4vh 0}
+#cuenta label{margin-bottom:.65rem}
+#entrada:not(.links) p{margin-bottom:1em}
+}
+#privacidad{display:block;margin:1em 0 0;font-size:max(.81rem,13px);line-height:1.35;color:#cbc9d7}
+.inside nav button{flex:none}
+.inside #catalogo[data-view=todos] .item b,.inside #catalogo[data-view=favoritos] .item b{aspect-ratio:4/5}
+.inside .item b{background:linear-gradient(145deg,#303549,#191c2b)}
+.inside .item small{overflow-wrap:anywhere}
+@media(max-width:580px){
+.inside nav{gap:1em;font-size:.92rem}
+.inside nav button{font-size:1em}
+.inside .filtros select{flex:1.2}
+#inicio:not(.inside) main{padding-top:clamp(116px,23svh,255px)}
+#inicio:not(.inside):before{height:clamp(208px,34svh,390px)}
+}
