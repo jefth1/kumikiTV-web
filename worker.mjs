@@ -1,6 +1,10 @@
 // Únicamente para el sitio privado. Las peticiones externas no heredan cookies ni cabeceras del visitante.
 const enc=new TextEncoder(),dec=new TextDecoder();
-const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function binary(s){
+ const data=atob(s),bytes=new Uint8Array(data.length);
+ for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
+ return bytes;
+}
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','cross-origin-resource-policy':'same-origin'};
 function json(data,status=200){return Response.json(data,{status,headers})}
 function deny(error,status=400){throw json({error},status)}
@@ -9,6 +13,27 @@ function check(url){
  if(u.protocol!=='https:'||u.username||u.password||u.href.length>8192||
  !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||
  /(^|\.)(localhost|local|internal|lan|home|test|invalid|arpa|chatgpt\.site)$/i.test(u.hostname))deny('Se requiere un dominio HTTPS público.');
+ return u;
+}
+// Las credenciales de inicio siempre van a un dominio HTTPS. Una señal puede
+// pasar a otro nodo público. Nunca seguimos el enlace por HTTP.
+function mediaTarget(value,base){
+ const u=new URL(value,base);
+ const upgrade=u.protocol==='http:';
+ if(upgrade){
+   u.protocol='https:';
+   if(u.hostname===base.hostname&&base.port&&!u.port)u.port=base.port;
+ }
+ const ip=/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname);
+ if(u.protocol!=='https:'||u.username||u.password||u.href.length>8192)deny('Redirección de video no permitida.',422);
+ if(ip){
+   const [a,b,c]=u.hostname.split('.').map(Number);
+   if([0,10,127].includes(a)||a>=224||a===100&&b>=64&&b<=127||a===169&&b===254||
+      a===172&&b>=16&&b<=31||a===192&&(b===168||b===0||b===88&&c===99)||
+      a===198&&([18,19].includes(b)||b===51&&c===100)||a===203&&b===0&&c===113)
+     deny('El proveedor redirigió el video a una red reservada.',403);
+ }else check(u);
+ if(upgrade||ip)console.info('kumiki:media:'+ (upgrade?'upgrade':'tls')+':'+(ip?'ip':'domain'));
  return u;
 }
 async function limited(r,max){
@@ -49,18 +74,22 @@ async function requestProvider(url,media=false,range=''){
  const h={'User-Agent':'kumikiTV/1.0','Accept':'*/*'};
  if(media&&/^bytes=\d*-\d*$/.test(range))h.Range=range;
  for(let hop=0;hop<5;hop++){
-   const u=check(url);
+   const u=media?mediaTarget(url,new URL(url)):check(url);
    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),media?18000:40000);
    let r;
-   try{r=await fetch(u,{method:'GET',headers:h,redirect:'manual',signal:ctrl.signal,cache:'no-store'})}finally{clearTimeout(timer)}
+   try{r=await fetch(u,{method:'GET',headers:h,redirect:'manual',signal:ctrl.signal,cache:'no-store'})}catch{
+     if(media)deny('No se pudo conectar de forma segura al servidor de video.',ctrl.signal.aborted?504:525);
+     deny('No se pudo conectar al proveedor.',502);
+   }finally{clearTimeout(timer)}
    if(r.status>=300&&r.status<400&&r.headers.has('location')){
-     const target=check(new URL(r.headers.get('location'),u));
+     const target=media?mediaTarget(r.headers.get('location'),u):check(new URL(r.headers.get('location'),u));
      if(!media&&target.origin!==u.origin)deny('Usa la dirección final del proveedor sin redirecciones.');
      await r.body?.cancel();url=target.href;continue;
    }
    if(!r.ok){
     if([401,403].includes(r.status))deny('El proveedor rechazó el acceso. Revisa tu cuenta y las conexiones activas.',r.status);
-    deny('El proveedor respondió con código '+r.status+'.',502);
+    if(media)console.info('kumiki:upstream:'+r.status);
+    deny('El proveedor respondió con código '+r.status+'.',[404,410,416,429].includes(r.status)?r.status:502);
    }
    return {r,u};
  }
@@ -100,7 +129,7 @@ async function media(req,cipher,path){
    target=data.base+[kind,encodeURIComponent(data.user),encodeURIComponent(data.password),file].join('/');
    playlist=file.endsWith('.m3u8');
  }else if(route==='segment'&&data.target){target=data.target;playlist=data.playlist}
- else deny('Señal inválida.');
+ else deny('Señal inválida.',422);
  const {r,u}=await requestProvider(target,true,req.headers.get('range')||'');
  const type=(r.headers.get('content-type')||'').split(';')[0].toLowerCase();
  const common={...headers,'content-security-policy':"default-src 'none'; sandbox"};
@@ -110,7 +139,7 @@ async function media(req,cipher,path){
    const lines=txt.split(/\r?\n/);
    if(lines.length>30000)deny('Manifiesto demasiado largo.',413);
    async function link(value,isPlaylist){
-     const uri=check(new URL(value,u));
+     const uri=mediaTarget(value,u);
      return '/segment/'+await cipher.seal({target:uri.href,exp:data.exp,playlist:isPlaylist});
    }
    const mapped=await Promise.all(lines.map(async(line,i)=>{
@@ -123,7 +152,7 @@ async function media(req,cipher,path){
  }
  if(type==='text/html'||type.includes('json'))deny('El servidor devolvió una página en lugar de video.',422);
  const ext=(file||u.pathname).split('.').pop().toLowerCase();
- common['content-type']=/^(audio|video)\/[a-z0-9.+-]+$/.test(type)||type==='text/vtt'?type:({mp4:'video/mp4',m4s:'video/mp4',ts:'video/mp2t',webm:'video/webm',vtt:'text/vtt'}[ext]||'application/octet-stream');
+ common['content-type']=/^(audio|video)\/[a-z0-9.+-]+$/.test(type)||type==='text/vtt'?type:({mp4:'video/mp4',m4s:'video/mp4',ts:'video/mp2t',webm:'video/webm',mkv:'video/x-matroska',vtt:'text/vtt'}[ext]||'application/octet-stream');
  for(const key of ['accept-ranges','content-range','content-length'])if(r.headers.has(key))common[key]=r.headers.get(key);
  return new Response(r.body,{status:r.status,headers:common});
 }
