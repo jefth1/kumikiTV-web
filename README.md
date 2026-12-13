@@ -21,3 +21,9 @@ El servidor privado admite dominios HTTPS públicos y requiere una clave secreta
 No se convierten códecs. Una pista AC3, un video HEVC o ciertos archivos MKV pueden fallar según el dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
 
 El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist Mono incluyen su licencia OFL. Se usan hls.js 1.7.5 y mpegts.js 1.8.2 bajo demanda, con sus licencias en dist/assets.
+
+## Vista local en tiempo real
+
+Con Node.js 22 o posterior, ejecuta `node preview.mjs` desde la raíz del proyecto y abre http://127.0.0.1:8775/. No hace falta instalar dependencias. Los cambios en `dist/estilo.css` se aplican sin recargar la sesión. Al guardar HTML, JavaScript o recursos de la interfaz se recarga la página y se reinicia la sesión. Para detener la vista, usa Ctrl+C en la terminal que la inició.
+
+Esta vista sirve solo la interfaz y permite conexiones directas. Las funciones privadas de `worker.mjs` requieren el entorno de Sites. La vista local no sube archivos a GitHub ni publica cambios en el servidor.
