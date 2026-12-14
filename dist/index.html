@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#08091a">
+<meta name="theme-color" content="#0a0c20">
 <meta name="referrer" content="no-referrer">
+<meta name="description" content="kumikiTV: tus canales, películas y series en el celular, la PC y la tele.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self' https:; font-src 'self'; connect-src 'self' https:; media-src 'self' https: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>kumikiTV · Reproductor IPTV</title>
+<title>kumikiTV</title>
 <link rel="icon" href="assets/logo.png">
+<link rel="preload" href="assets/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="estilo.css">
 <script defer src="iconos.js"></script>
 <script defer src="fuentes.js"></script>
@@ -15,89 +17,117 @@
 </head>
 <body>
 <div id="inicio">
+<div class="escena" id="escena" aria-hidden="true">
+<div class="camara">
+<picture><source media="(max-width:800px)" srcset="assets/noche-m.webp"><img class="noche" src="assets/noche.webp" alt="" width="1672" height="941"></picture>
+<img class="cola haku" src="assets/cola-haku.webp" alt="">
+<img class="cola kumi" src="assets/cola-kumi.webp" alt="">
+<img class="cola suki" src="assets/cola-suki.webp" alt="">
+</div>
+<div class="velo"></div>
+<div class="luces"></div>
+</div>
 <header>
 <div class="marca"><img src="assets/logo.png" width="44" height="44" alt="">kumikiTV</div>
-<nav hidden id="tabs">
-<button data-page="todos">Todo</button><button data-page="live">TV en vivo</button><button data-page="vod">Películas</button><button data-page="series">Series</button><button data-page="favoritos">Mi lista <i data-icon="heart"></i></button>
+<nav hidden id="tabs" aria-label="Secciones">
+<button data-page="todos">Inicio</button><button data-page="live">TV en vivo</button><button data-page="vod">Películas</button><button data-page="series">Series</button><button data-page="favoritos">Mi lista</button>
 </nav>
-<div class="derecha"><button id="logout" hidden>Salir</button><time id="hora"></time><button class="icon" id="ajustes" aria-label="Ajustes" title="Ajustes"><i data-icon="gear"></i></button></div>
+<div class="derecha"><time id="hora"></time><button class="icon" id="ayuda" aria-label="Ayuda y controles"><i data-icon="help"></i></button><button class="icon" id="ajustes" aria-label="Cuenta y ajustes"><i data-icon="gear"></i></button></div>
 </header>
 <main>
-<section id="entrada">
-<h1>Inicia sesión</h1>
-<p>Usa los datos de tu proveedor de IPTV.</p>
-<form id="cuenta" autocomplete="off">
-<label>URL del servidor<input id="server" required inputmode="url" placeholder="https://proveedor.com:443" maxlength="2048" autocapitalize="none" spellcheck="false"></label>
-<label>Usuario<input id="usuario" required placeholder="Tu usuario" maxlength="256" autocapitalize="none" spellcheck="false"></label>
-<label>Contraseña<span class="campo"><input id="clave" type="password" placeholder="Tu contraseña" required maxlength="256" autocomplete="off"><button id="ver" type="button">Mostrar</button></span></label>
-<button class="primary" id="login">Iniciar sesión</button>
-<small id="privacidad">Si falla la conexión directa, el servidor privado de kumikiTV usará tus datos para conectarse al proveedor.</small>
-</form>
-<button id="alternar">Usar un enlace o archivo</button>
-<form id="abrir" hidden autocomplete="off">
-<div class="campo"><i data-icon="link"></i><input id="url" aria-label="Enlace de video, canal o lista IPTV" placeholder="https://..." inputmode="url" autocapitalize="none" spellcheck="false" maxlength="8192"><button type="button" class="icon" aria-label="Pegar enlace" title="Pegar enlace" id="pegar"><i data-icon="clip"></i></button></div>
-<button class="primary" id="go"><i data-icon="play"></i>Reproducir</button>
-</form>
-<div class="opciones" hidden id="opciones">
-<button class="outline" id="archivo"><i data-icon="folder"></i>Abrir archivo</button>
-<input type="file" id="file" hidden accept=".m3u,.m3u8,.txt,video/*,audio/*">
-</div>
+<section id="entrada" aria-labelledby="entradaTitulo">
+<h1 id="entradaTitulo">Inicia sesión</h1>
+<p id="entradaTexto">Usa los datos que te dieron al activar tu cuenta.</p>
 <div class="aviso" role="status" id="mensaje"></div>
+<button class="primary" id="reanudar" hidden>Volver a intentar</button>
+<form id="cuenta">
+<label>Usuario<input id="usuario" name="username" autocomplete="username" required maxlength="256" autocapitalize="none" spellcheck="false"></label>
+<label>Contraseña<span class="campo"><input id="clave" type="password" name="password" autocomplete="current-password" required maxlength="256"><button id="ver" type="button">Mostrar</button></span></label>
+<label id="direccion">Dirección de tu servicio<input id="server" name="server" autocomplete="url" inputmode="url" placeholder="tv.ejemplo.com" maxlength="2048" autocapitalize="none" spellcheck="false" aria-describedby="pista"><small id="pista">Viene junto con tu usuario y contraseña.</small></label>
+<label class="check"><input id="recordar" type="checkbox" checked>Recordarme en este equipo</label>
+<button class="primary" id="login">Entrar</button>
+</form>
+<form id="abrir" hidden autocomplete="off">
+<label>Enlace de video o lista<span class="campo"><input id="url" placeholder="https://" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="8192"><button type="button" id="pegar">Pegar</button></span></label>
+<button class="primary" id="go">Abrir enlace</button>
+<button type="button" class="outline" id="archivo">Elegir un archivo</button>
+<input type="file" id="file" hidden accept=".m3u,.m3u8,.txt,video/*,audio/*">
+</form>
+<div class="otras"><button id="otraDireccion" hidden>Usar otra dirección</button><button id="alternar">Abrir un enlace o archivo</button></div>
 </section>
 <section id="catalogo" hidden>
-<div class="row"><h1 id="titulo"></h1><button class="icon" id="cerrarLista" aria-label="Volver"><i data-icon="x"></i></button></div>
-<div class="filtros"><input type="search" id="buscar" placeholder="Buscar" aria-label="Buscar por nombre"><select id="grupo" aria-label="Categoría"></select></div>
-<div id="detalle" role="status"></div><button id="recargar" hidden class="outline">Reintentar</button><div id="canales"></div>
-<div class="row pag"><button class="outline" id="antes">Anterior</button><span id="total" role="status"></span><button class="outline" id="despues">Siguiente</button></div>
+<div class="cabeza">
+<button class="volver" id="cerrarLista"><i data-icon="back"></i><span>Volver</span></button>
+<h1 id="titulo"></h1><span id="total" role="status"></span>
+<div class="filtros"><input type="search" id="buscar" placeholder="Buscar" aria-label="Buscar por nombre" autocomplete="off" enterkeyhint="search"><select id="grupo" aria-label="Categoría"></select></div>
+</div>
+<div id="serie" hidden><img id="serieArte" alt=""><div><p id="sinopsis"></p><div id="temporadas" role="group" aria-label="Temporadas"></div></div></div>
+<div id="detalle" role="status"></div><button id="recargar" hidden class="outline">Volver a cargar</button>
+<div class="cuerpo">
+<div id="rail" role="group" aria-label="Categorías"></div>
+<div id="canales" role="list" aria-label="Títulos"></div>
+<div id="vacio" hidden><div class="gatos" aria-hidden="true"><img src="assets/gatos.webp" alt=""><img class="cola haku" src="assets/cola-haku.webp" alt=""><img class="cola kumi" src="assets/cola-kumi.webp" alt=""><img class="cola suki" src="assets/cola-suki.webp" alt=""></div><h2 id="vacioTitulo" role="status"></h2><p id="vacioTexto"></p><button class="outline" id="vacioAccion" hidden></button></div>
+</div>
 </section>
 </main>
-<footer><span><i data-icon="shield"></i>Sesión temporal</span><button id="ayuda"><i data-icon="keyboard"></i>Controles</button></footer>
 </div>
 <section id="player" aria-label="Reproductor de video" hidden>
 <video id="video" playsinline preload="metadata" tabindex="0" aria-label="Video"></video>
+<div id="estado" role="status"></div>
 <div id="osd">
-<div class="row top"><button class="icon" id="salir" aria-label="Cerrar reproductor"><i data-icon="x"></i></button><strong id="nombre"></strong><button class="icon" id="corazon" aria-label="Mi lista"><i data-icon="heart"></i></button></div>
+<div class="top"><button class="icon" id="salir" aria-label="Cerrar video"><i data-icon="x"></i></button><b id="numero"></b><div class="rotulo"><h2 id="nombre"></h2><p id="programa"></p></div><button class="icon" id="corazon"><i data-icon="heart"></i></button></div>
 <div class="bottom">
-<input type="range" id="seek" aria-label="Posición" min="0" max="1000" value="0">
+<div class="linea"><span id="tiempo"></span><input type="range" id="seek" aria-label="Posición" min="0" max="1000" value="0"><span id="duracion"></span></div>
 <div class="bar">
-<button class="icon" id="prev" aria-label="Canal anterior"><i data-icon="prev"></i></button>
+<button class="icon" id="prev"><i data-icon="prev"></i></button>
+<button class="icon" id="menos" aria-label="Regresar 10 segundos"><i data-icon="back10"></i></button>
 <button class="icon" id="play" aria-label="Reproducir"><i data-icon="play"></i></button>
-<button class="icon" id="next" aria-label="Canal siguiente"><i data-icon="next"></i></button>
+<button class="icon" id="mas" aria-label="Adelantar 10 segundos"><i data-icon="fwd10"></i></button>
+<button class="icon" id="next"><i data-icon="next"></i></button>
 <button class="icon" id="mute" aria-label="Silenciar"><i data-icon="volume"></i></button>
 <input type="range" id="vol" aria-label="Volumen" min="0" max="1" step="0.05" value="1">
-<span id="tiempo"></span>
-<button class="icon" id="guia" aria-label="Ver lista"><i data-icon="list"></i></button>
-<button class="icon" id="tracks" aria-label="Pistas y calidad"><i data-icon="gear"></i></button>
+<span class="hueco"></span>
+<button class="conTexto" id="guia"><i data-icon="list"></i><span>Canales</span></button>
+<button class="conTexto" id="tracks"><i data-icon="subs"></i><span>Audio y subtítulos</span></button>
 <button class="icon" id="full" aria-label="Pantalla completa"><i data-icon="full"></i></button>
 </div></div>
 </div>
-<div id="estado" role="status"></div>
+<aside id="lateral" aria-label="Lista" hidden></aside>
+<div id="siguiente" hidden><p>Sigue en <b id="cuenta10">8</b> s</p><h2 id="siguienteNombre"></h2><div><button class="primary" id="verYa">Ver ahora</button><button class="outline" id="noSeguir">Quedarme aquí</button></div></div>
 </section>
 <dialog id="panel" aria-labelledby="panelTitle">
-<div class="row"><h2 id="panelTitle"></h2><button id="cerrar" class="icon" aria-label="Cerrar"><i data-icon="x"></i></button></div>
+<div class="panelCabeza"><h2 id="panelTitle"></h2><button id="cerrar" class="icon" aria-label="Cerrar"><i data-icon="x"></i></button></div>
 <div id="config" hidden>
-<label class="check"><input id="tv" type="checkbox">Modo TV · controles grandes</label>
-<label class="check"><input id="silencio" type="checkbox">Iniciar sin sonido</label>
-<label class="check"><input id="native" type="checkbox">Preferir HLS nativo cuando esté disponible</label>
-<p>Las listas, favoritos y ajustes duran hasta que recargues o cierres la página. La conexión privada procesa tu acceso y transmite el video cuando el navegador necesita ayuda. Las imágenes pueden venir del proveedor.</p>
-<button class="outline" id="limpiar">Cerrar sesión y limpiar</button>
+<dl id="datosCuenta" hidden><dt>Tu cuenta vence</dt><dd id="vence"></dd><dt>Pantallas en uso</dt><dd id="pantallas"></dd></dl>
+<label class="check"><input id="tv" type="checkbox">Letras y botones grandes, para ver en la tele</label>
+<label class="check"><input id="silencio" type="checkbox">Empezar los videos sin sonido</label>
+<label class="check" id="filaCifrado" hidden><input id="cifrado" type="checkbox">Permitir video sin cifrar de mi servicio</label>
+<p id="estadoSesion"></p>
+<button class="outline" id="limpiar">Cerrar sesión</button>
+<details><summary>Opciones para soporte</summary><label class="check"><input id="native" type="checkbox">Usar el reproductor HLS del navegador</label></details>
 </div>
 <div id="manual" hidden>
-<p>Ingresa con la dirección HTTPS, el usuario y la contraseña de tu proveedor Xtream. Para una lista M3U o un video, elige Usar un enlace o archivo. En la versión web, el servidor privado puede procesar tus datos de acceso para conectar y reproducir.</p>
-<dl><dt>Flechas</dt><dd>Mover el foco</dd><dt>OK / Enter</dt><dd>Seleccionar</dd><dt>Esc / Atrás</dt><dd>Volver</dd><dt>Espacio / K</dt><dd>Pausa o reproducción</dd><dt>CH + / −</dt><dd>Cambiar de canal</dd><dt>0 – 9</dt><dd>Número de canal</dd><dt>F / M</dt><dd>Pantalla completa / silencio</dd></dl>
-<p>En el video, toca para mostrar controles. Con el foco en el video usa ↑ ↓ para cambiar de canal en vivo. En videos, usa ← → para saltar 10 segundos y ↓ para enfocar los controles.</p>
+<dl><dt>Flechas</dt><dd>Moverte por la pantalla</dd><dt>OK / Enter</dt><dd>Abrir</dd><dt>Esc / Atrás</dt><dd>Regresar</dd><dt>L</dt><dd>Agregar a Mi lista o quitar</dd></dl>
+<h3>Mientras ves un video</h3>
+<dl><dt>Espacio</dt><dd>Pausar o seguir</dd><dt>↑ ↓ / CH</dt><dd>Cambiar de canal</dd><dt>0 – 9</dt><dd>Ir al número de canal</dd><dt>← →</dt><dd>Regresar o adelantar 10 segundos en películas</dd><dt>G</dt><dd>Ver la lista de canales</dd><dt>F / M</dt><dd>Pantalla completa / sin sonido</dd></dl>
+<p>En el celular, toca dos veces un lado del video para regresar o adelantar 10 segundos.</p>
 </div>
 <div id="pistas" hidden>
-<label>Calidad<select id="quality"></select></label>
-<label>Audio<select id="audio"></select></label>
-<label>Subtítulos<select id="subs"></select></label>
+<label id="filaAudio">Audio<select id="audio"></select></label>
+<label id="filaSubs">Subtítulos<select id="subs"></select></label>
+<label id="filaCalidad">Calidad<select id="quality"></select></label>
 <p id="info"></p>
 </div>
-<div id="fallo" hidden><p id="causa"></p>
-<div id="compat" hidden>
-<p>Solo para esta sesión, puedes permitir que la señal y su enlace temporal viajen sin cifrar. El acceso a tu cuenta seguirá usando HTTPS.</p>
-<button class="outline" id="allowHTTP">Permitir HTTP para videos de esta sesión</button>
-</div><button class="primary" id="retry">Reintentar</button></div>
+<div id="salida" hidden>
+<p>Mi lista y lo que dejaste a medias se quedan en este equipo para cuando vuelvas. Si el equipo no es tuyo, borra todo.</p>
+<button class="primary" id="terminar">Cerrar sesión</button>
+<button class="outline" id="borrar">Borrar todo de este equipo</button>
+</div>
+<div id="fallo" hidden>
+<p id="causa"></p>
+<div class="acciones"><button class="primary" id="allowHTTP" hidden>Ver sin cifrar</button><button class="primary" id="otro">Siguiente canal</button><button class="outline" id="retry">Volver a intentar</button><button class="outline" id="regresar">Regresar a la lista</button></div>
+<details id="soporte"><summary>Detalle para soporte</summary><p id="detalleFallo"></p></details>
+</div>
 <div role="status" class="aviso" id="errorPanel"></div>
 </dialog>
 </body></html>

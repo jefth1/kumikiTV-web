@@ -1,4 +1,8 @@
-// Únicamente para el sitio privado. Las peticiones externas no heredan cookies ni cabeceras del visitante.
+// Las peticiones externas no heredan cookies ni cabeceras del visitante.
+// Cada navegador recibe una cookie HttpOnly propia. El token cifrado solo se abre junto con ella,
+// así que copiar el token o un enlace de video no sirve en otro equipo.
+// Para abrir el sitio sin cuenta de ChatGPT hay que definir KUMIKI_PROVIDERS con los dominios
+// permitidos, separados por comas. Sin esa lista, el servidor sigue exigiendo la identidad de Sites.
 const enc=new TextEncoder(),dec=new TextDecoder();
 function binary(s){
  const data=atob(s),bytes=new Uint8Array(data.length);
@@ -7,16 +11,49 @@ function binary(s){
 }
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','cross-origin-resource-policy':'same-origin'};
 function json(data,status=200){return Response.json(data,{status,headers})}
-function deny(error,status=400){throw json({error},status)}
+function deny(error,status=400,extra){throw json({error,...extra},status)}
+const HOURS=3600000,REMEMBER_DAYS=30;
+function cookieName(secure){return (secure?'__Host-':'')+'kumiki'}
+function visitor(req,secure){
+ const found=(req.headers.get('cookie')||'').split(/;\s*/).find(c=>c.startsWith(cookieName(secure)+'='));
+ const id=found?.slice(found.indexOf('=')+1);
+ return /^[a-f0-9]{64}$/.test(id||'')?id:'';
+}
+function newVisitor(){return [...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('')}
+function cookie(id,secure,age){return cookieName(secure)+'='+id+'; Path=/; HttpOnly; SameSite=Strict'+(secure?'; Secure':'')+(age===undefined?'':'; Max-Age='+age)}
+function providers(env){
+ return String(env.KUMIKI_PROVIDERS||'').toLowerCase().split(/[\s,]+/).filter(Boolean).map(p=>'https://'+p.replace(/^https?:\/\//,'').replace(/\/+$/,'')+'/').filter(p=>URL.canParse(p));
+}
+// Con un solo proveedor, el cliente puede entrar sin escribir la dirección.
+function onlyProvider(env){const list=providers(env);return list.length===1?list[0]:''}
+function authorize(base,env,uid){
+ const list=providers(env);
+ if(list.length){
+   if(!list.some(p=>new URL(p).hostname===new URL(base).hostname))deny('Esta dirección no está habilitada en kumikiTV. Revísala con quien activó tu cuenta.',403);
+ }else if(!uid)deny('kumikiTV todavía no está abierto al público. Avisa a quien activó tu cuenta.',403);
+}
+// Freno por instancia contra quien intente adivinar contraseñas. No sustituye un límite global.
+const attempts=new Map();
+function throttle(req){
+ const ip=req.headers.get('cf-connecting-ip');
+ if(!ip)return ()=>{};
+ const now=Date.now();
+ if(attempts.size>5000)attempts.clear();
+ const recent=(attempts.get(ip)||[]).filter(t=>now-t<10*60000);
+ if(recent.length>=10)deny('Demasiados intentos. Espera 10 minutos y vuelve a probar.',429);
+ attempts.set(ip,[...recent,now]);
+ return ()=>attempts.delete(ip);
+}
 function check(url){
  const u=new URL(url);
  if(u.protocol!=='https:'||u.username||u.password||u.href.length>8192||
  !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||
- /(^|\.)(localhost|local|internal|lan|home|test|invalid|arpa|chatgpt\.site)$/i.test(u.hostname))deny('Se requiere un dominio HTTPS público.');
+ /(^|\.)(localhost|local|internal|lan|home|test|invalid|arpa|chatgpt\.site)$/i.test(u.hostname))deny('Esa dirección no es válida. Revísala con quien activó tu cuenta.');
  return u;
 }
-// Las credenciales de inicio siempre van a un dominio HTTPS. Una señal puede
-// pasar a otro nodo público. HTTP para medios exige consentimiento por sesión.
+// Las credenciales de inicio siempre van a un dominio HTTPS. Una señal puede pasar a otro
+// nodo público. El video sin cifrar (HTTP) exige que la persona lo acepte: muchos proveedores
+// incluyen los datos de la cuenta en ese enlace, y el aviso de la página lo dice.
 export function publicIPv4(address){
  if(!/^\d+\.\d+\.\d+\.\d+$/.test(address))return false;
  const [a,b,c,d]=address.split('.').map(Number);
@@ -29,13 +66,6 @@ function mediaTarget(value,base,session){
  const u=new URL(value,base);
  const upgrade=u.protocol==='http:';
  if(upgrade&&session?.httpMedia===true){
-   let decoded=u.href;
-   for(let i=0;i<3;i++){
-     if([session.user,session.password].some(s=>s&&decoded.includes(s))||/[?&](?:username|password|passwd|user)=/i.test(decoded)){
-       deny('La redirección HTTP incluye datos de la cuenta. Se bloqueó por seguridad.',451);
-     }
-     try{decoded=decodeURIComponent(decoded)}catch{break}
-   }
    const secure=new URL(u);
    secure.protocol='https:';
    mediaTarget(secure,base);
@@ -84,7 +114,7 @@ async function sessionCipher(env,id){
     const v=JSON.parse(dec.decode(await crypto.subtle.decrypt(params(b.slice(0,12)),key,b.slice(12))));
     if(v.exp>Date.now())return v;
    }catch{}
-   deny('La sesión venció. Vuelve a ingresar.',401);
+   deny('Tu sesión venció. Vuelve a entrar.',401,{vencida:true});
   }
  };
 }
@@ -99,7 +129,7 @@ async function requestProvider(env,url,media=false,range='',session=null){
    try{r=await (env.requestUpstream||fetch)(u,{method:'GET',headers:h,redirect:'manual',signal:ctrl.signal,cache:'no-store'})}catch{
      if(upgraded)deny('El proveedor envió una señal HTTP y su servidor no aceptó HTTPS.',426);
      if(media)deny('No se pudo conectar de forma segura al servidor de video.',ctrl.signal.aborted?504:525);
-     deny('No se pudo conectar al proveedor.',502);
+     deny('No pudimos conectarnos a tu servicio. Revisa tu internet o intenta en unos minutos.',502);
    }finally{clearTimeout(timer)}
    if(r.status>=300&&r.status<400&&r.headers.has('location')){
      const next=new URL(r.headers.get('location'),u);
@@ -109,9 +139,12 @@ async function requestProvider(env,url,media=false,range='',session=null){
      await r.body?.cancel();url=target.href;continue;
    }
    if(!r.ok){
-    await r.body?.cancel();
+    // Algunos servidores alojados no pueden abrir direcciones numéricas.
+    const blocked=media&&r.status===403&&/^[\d.]+$/.test(u.hostname)&&/\b1003\b/.test(await limited(r,4096).catch(()=>''));
+    if(blocked)deny('La web publicada no puede abrir el servidor de video de este proveedor.',421);
+    await r.body?.cancel().catch(()=>{});
     if(upgraded)deny('La señal redirige a HTTP y el servidor rechazó HTTPS (código '+r.status+').',426);
-    if([401,403].includes(r.status))deny('El proveedor rechazó el acceso. Revisa tu cuenta y las conexiones activas.',r.status);
+    if([401,403].includes(r.status))deny(media?'Tu servicio no dejó abrir este video. Puede haber otra pantalla usando tu cuenta.':'Ese usuario o contraseña no coincide. Revísalos e intenta otra vez.',r.status);
     if(media)console.info('kumiki:upstream:'+r.status);
     deny('El proveedor respondió con código '+r.status+'.',[404,410,416,429].includes(r.status)?r.status:502);
    }
@@ -119,35 +152,55 @@ async function requestProvider(env,url,media=false,range='',session=null){
  }
  deny('El servidor redirigió demasiadas veces.',502);
 }
-const actions=new Set(['get_live_streams','get_vod_streams','get_series','get_live_categories','get_vod_categories','get_series_categories','get_series_info']);
-async function api(req,cipher,env){
+const actions=new Set(['get_live_streams','get_vod_streams','get_series','get_live_categories','get_vod_categories','get_series_categories','get_series_info','get_short_epg']);
+async function api(req,env,uid,secure){
  if(!req.headers.get('content-type')?.startsWith('application/json')||req.headers.get('x-kumiki')!=='1')deny('Solicitud no permitida.',403);
  const data=JSON.parse(await limited(req,24576));
  let session;
- const login=data.action==='login';
- if(login){
-   const {base,user,password}=data;
+ if(data.action==='estado')return json({directo:!!onlyProvider(env)});
+ if(data.action==='logout')return new Response(null,{status:204,headers:{...headers,'set-cookie':cookie('',secure,0)}});
+ const known=visitor(req,secure),id=known||newVisitor(),cipher=await sessionCipher(env,id);
+ const login=data.action==='login'||data.action==='renew';
+ let passed=()=>{};
+ if(data.action==='renew'){
+   const old=await cipher.open(data.token);
+   if(!old.base)deny('Acción no disponible.');
+   authorize(old.base,env,uid);
+   session={...old,httpMedia:data.httpMedia===undefined?old.httpMedia:data.httpMedia===true};
+ }else if(login){
+   const {user,password}=data,base=data.base||onlyProvider(env);
+   if(!base)deny('Escribe la dirección de tu servicio.');
    const origin=check(base);
    if(origin.search||origin.hash||!origin.pathname.endsWith('/')||base.length>2048||![user,password].every(s=>typeof s==='string'&&s.length>0&&s.length<=256&&!/^\.{1,2}$/.test(s)))deny('Verifica los datos de conexión.');
-   session={base:origin.href,user,password,httpMedia:data.httpMedia===true,exp:Date.now()+12*3600000};
+   authorize(origin.href,env,uid);
+   passed=throttle(req);
+   session={base:origin.href,user,password,httpMedia:data.httpMedia===true,remember:data.remember===true};
  }else{
    session=await cipher.open(data.token);
+   if(session.base)authorize(session.base,env,uid);
    if(!session.base||!actions.has(data.action))deny('Acción no disponible.');
  }
  const u=new URL('player_api.php',session.base);
  u.searchParams.set('username',session.user);u.searchParams.set('password',session.password);
  if(!login)u.searchParams.set('action',data.action);
- for(const k of ['series_id','category_id'])if(/^\d{1,16}$/.test(data[k]))u.searchParams.set(k,data[k]);
+ if(data.action==='get_short_epg')u.searchParams.set('limit','2');
+ for(const k of ['series_id','category_id','stream_id'])if(/^\d{1,16}$/.test(data[k]))u.searchParams.set(k,data[k]);
  const {r}=await requestProvider(env,u);
  if(!login)return new Response(r.body,{headers:{...headers,'content-type':'application/json','content-security-policy':"default-src 'none'"}});
  const info=JSON.parse(await limited(r,1024*1024)).user_info;
- if(String(info?.auth)!=='1')deny('El proveedor no autorizó la cuenta. Revisa el usuario y la contraseña.',401);
- if(info.status&&!/^active$/i.test(info.status))deny('La cuenta no está activa. Revisa su vigencia.',403);
- return json({token:await cipher.seal(session),formats:info.allowed_output_formats||[]});
+ if(String(info?.auth)!=='1')deny('Ese usuario o contraseña no coincide. Revísalos e intenta otra vez.',401,{vencida:data.action==='renew'});
+ if(info.status&&!/^active$/i.test(info.status))deny('Tu cuenta no está activa. Escríbele a quien te la activó para renovarla.',403);
+ passed();
+ session.exp=Date.now()+(session.remember?REMEMBER_DAYS*24:12)*HOURS;
+ const reply=json({token:await cipher.seal(session),formats:info.allowed_output_formats||[],httpMedia:session.httpMedia,
+   cuenta:{vence:Number(info.exp_date)||0,activas:Number(info.active_cons)||0,maximas:Number(info.max_connections)||0}});
+ reply.headers.append('set-cookie',cookie(id,secure,session.remember?REMEMBER_DAYS*24*3600:undefined));
+ return reply;
 }
-async function media(req,cipher,path,env){
+async function media(req,cipher,path,env,uid){
  const [,route,s,kind,file]=path.split('/');
  const data=await cipher.open(s);
+ if(data.base)authorize(data.base,env,uid);
  let target,playlist=false;
  if(route==='stream'&&data.base&&['live','movie','series'].includes(kind)&&/^\d{1,16}\.[a-z0-9]{1,8}$/i.test(file)){
    target=data.base+[kind,encodeURIComponent(data.user),encodeURIComponent(data.password),file].join('/');
@@ -185,10 +238,14 @@ export default {async fetch(req,env){
   const u=new URL(req.url),path=u.pathname;
   if(/^\/(stream\/|segment\/|api$)/.test(path)){
    const uid=req.headers.get('oai-authenticated-user-id');
-   if(!uid||req.headers.get('sec-fetch-site')==='cross-site')deny('Inicia sesión en el sitio privado.',401);
-   const cipher=await sessionCipher(env,uid);
-   if(path==='/api'&&req.method==='POST')return await api(req,cipher,env);
-   if(req.method==='GET')return await media(req,cipher,path,env);
+   if(req.headers.get('sec-fetch-site')==='cross-site')deny('Solicitud no permitida.',403);
+   const secure=u.protocol==='https:';
+   if(path==='/api'&&req.method==='POST')return await api(req,env,uid,secure);
+   if(req.method==='GET'){
+     const id=visitor(req,secure);
+     if(!id)deny('Tu sesión venció. Vuelve a entrar.',401,{vencida:true});
+     return await media(req,await sessionCipher(env,id),path,env,uid);
+   }
    deny('Método no permitido.',405);
   }
   const asset=assets[path==='/'?'/index.html':path];
@@ -196,6 +253,6 @@ export default {async fetch(req,env){
   return new Response(binary(asset[1]),{headers:{...headers,'content-type':asset[0],'cache-control':path.startsWith('/assets/')?'private, max-age=86400':'no-store'}});
  }catch(e){
    if(e instanceof Response)return e;
-   return json({error:e instanceof SyntaxError?'El servidor no devolvió un catálogo Xtream válido.':'No se pudo contactar con el proveedor. Comprueba el dominio, el puerto y HTTPS.'},502);
+   return json({error:e instanceof SyntaxError?'Esa dirección no corresponde a un servicio de TV. Revísala con quien activó tu cuenta.':'No pudimos conectarnos a tu servicio. Revisa la dirección o intenta en unos minutos.'},502);
  }
 }};
