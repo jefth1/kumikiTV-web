@@ -621,7 +621,7 @@ async function episodes(item,retry=false){
 // ---------- Reproductor ----------
 const localMode=location.hostname==='127.0.0.1'&&location.port==='8775';
 let current=null,queue=[],variants=[],attempt=0,connected=false,retried=false,drops=0,token=0;
-let hls=null,transport=null,connectAbort,lastFocus,openedFrom='',lastIssue=null;
+let hls=null,transport=null,film=null,connectAbort,lastFocus,openedFrom='',lastIssue=null;
 let hideTimer,loadTimer,slowTimer,numberTimer,audioTimer,nextTimer,digits='';
 const libs={};
 function library(file,name){
@@ -664,7 +664,12 @@ function sources(item){
  const list=exts.flatMap(ext=>(only?[true]:account.relayed()?[true,false]:[false,true]).map(via=>({ext,via})));
  // En la computadora local, FFmpeg convierte lo que el navegador no sabe leer.
  const ours={ext:item.kind==='live'?'ts':item.ext,via:true,convert:true};
- if(localMode&&item.kind!=='live'&&!/^(mp4|m4v|webm|m3u8)$/i.test(item.ext))return [ours];
+ if(item.kind!=='live'){
+   // MP4 lo abre el navegador. Lo demás va primero al reproductor propio, que lee MKV y audio AC3.
+   if(!/^(mp4|m4v|webm|m3u8)$/i.test(item.ext))list.length=0;
+   if(Pelicula.available&&/^(mkv|mp4|m4v|mov|ts|webm)$/i.test(item.ext))list.push({ext:item.ext,via:true,own:true});
+   if(!localMode&&!list.some(p=>!p.own))list.push({ext:item.ext,via:true});
+ }
  if(localMode)list.push(ours);
  return list;
 }
@@ -675,6 +680,7 @@ async function resolveSource(plan,signal){
    if(!account.relayed()||open!==account.allowsHTTP())if(!await account.bridge(signal,open))return null;
  }
  const out=account.stream(current,plan.ext,plan.via);
+ if(plan.own)return {...out,hls:false,ts:false,own:true};
  return plan.convert?{...out,src:out.src+'?convertir=1',hls:false,ts:false,convert:true}:out;
 }
 function reset(){
@@ -686,6 +692,7 @@ function reset(){
  connectAbort?.abort();
  if(hls){hls.destroy();hls=null}
  if(transport){const old=transport;transport=null;try{old.destroy()}catch{}}
+ if(film){film.close();film=null}
  video.pause();video.removeAttribute('src');video.load();
  say('');$('tiempo').textContent=$('duracion').textContent='';player.classList.remove('conTiempo');
 }
@@ -710,14 +717,14 @@ function reason(){
 function note(code,format=false){
  if(lastIssue&&[426,451,421].includes(lastIssue.code))return;
  const plan=variants[attempt]||{};
- lastIssue={code:code||lastIssue?.code||0,format,plan:(plan.ext||'enlace')+(plan.convert?' convertido':'')+(plan.via?' por servidor':' directo')};
+ lastIssue={code:code||lastIssue?.code||0,format,plan:(plan.ext||'enlace')+(plan.convert?' convertido':plan.own?' reproductor propio':'')+(plan.via?' por servidor':' directo')};
 }
 // Pregunta al servidor por qué falló, para dar un motivo real.
 async function diagnose(src,id,mediaCode){
  if(id!==token)return;
  clearTimeout(loadTimer);
  note(0,mediaCode===3||mediaCode===4);
- if(src.relay&&!src.convert){
+ if(src.relay&&!src.convert&&!src.own){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
    try{
      const r=await fetch(src.src,{headers:{Range:'bytes=0-1023','X-Kumiki-Diagnosis':'1'},signal:controller.signal,cache:'no-store'});
@@ -789,13 +796,13 @@ async function start(item,items,from='',again=false){
  say(item.kind==='live'?'Abriendo canal…':'Abriendo…');reveal();
  if(!again||document.activeElement===document.body)focusOn(video);
  const wait=ms=>{clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(id===token){note(504);fail()}},ms)};
- wait(variants[attempt]?.convert?40000:13000);
+ wait(variants[attempt]?.convert?40000:variants[attempt]?.own?30000:13000);
  slowTimer=setTimeout(()=>{if(id===token&&!connected)say(isLive()&&queue.length>1?'Está tardando. Con ↑ y ↓ puedes probar otro canal.':'Está tardando más de lo normal…')},7000);
  let resumed='';
  const mark=progress.get(item.url);
  video.onloadedmetadata=()=>{
    player.classList.toggle('conTiempo',vod());
-   if(converted)return;
+   if(converted||src?.own)return;
    if(!mark||!vod()||mark.at>video.duration*.95||!video.seekable.length||video.seekable.end(video.seekable.length-1)<mark.at)return;
    video.currentTime=mark.at;resumed='Continúa donde ibas · '+fmt(mark.at);
  };
@@ -826,6 +833,20 @@ async function start(item,items,from='',again=false){
    if(id!==token)return;
    if(!src){fail();return}
    video.onerror=()=>{if(video.error&&id===token)broken(video.error.code)};
+   if(src.own){
+     const point=mark&&mark.at<mark.total*.95?mark.at:0;
+     const opened=await Pelicula.open({url:src.src,video,load:library,from:point,onfail:e=>{if(id===token){note(e.status||0,!!e.format);fail()}}}).catch(e=>e);
+     if(id!==token){opened?.close?.();return}
+     if(opened instanceof Error||!opened){
+       if(opened?.vencida){expire(opened.vencida);return}
+       note(opened?.status||0,!!opened?.format);fail();return;
+     }
+     film=opened;
+     const better=variants.findIndex(v=>v.convert);
+     if(film.silent&&better>=0){attempt=better;again('Preparando el sonido…');return}
+     if(point)resumed='Continúa donde ibas · '+fmt(point);
+     play(id);return;
+   }
    if(src.ts){
      const lib=await library('mpegts.js','mpegts');
      if(id!==token)return;
@@ -876,9 +897,9 @@ function checkSound(id){
  if(id!==token||video.paused||video.currentTime<3)return;
  const mute=video.webkitAudioDecodedByteCount===0||video.mozHasAudio===false;
  if(!mute)return;
- const convert=variants.findIndex(v=>v.convert);
- if(convert>=0&&attempt!==convert){attempt=convert;connected=false;noteProgress(true);again('Preparando el sonido…')}
- else if(!variants[attempt]?.convert)say('Este video trae un sonido que este navegador no puede leer.',7000);
+ const other=variants.findIndex((v,i)=>i>attempt&&(v.own||v.convert));
+ if(other>=0){attempt=other;connected=false;noteProgress(true);again('Preparando el sonido…')}
+ else say('Este video trae un sonido que este navegador no puede leer.',7000);
 }
 function caption(){
  const item=current,live=isLive();
@@ -1038,6 +1059,10 @@ $('full').onclick=async()=>{
    else throw Error();
  }catch{say('Aquí no se puede usar pantalla completa',2400)}
 };
+function language(code){
+ if(!code||code==='und')return '';
+ try{const name=new Intl.DisplayNames('es',{type:'language'}).of(code);return name===code?'':name[0].toUpperCase()+name.slice(1)}catch{return ''}
+}
 $('tracks').onclick=()=>{
  const rows=[];
  function options(row,id,tracks,empty,index,change){
@@ -1047,8 +1072,10 @@ $('tracks').onclick=()=>{
    list.onchange=()=>change(Number(list.value));
    $(row).hidden=list.length<2;if(list.length>1)rows.push(row);
  }
+ const ours=film?.audio.map((t,i)=>({name:t.label||language(t.language)||'Audio '+(i+1)}));
  const audio=video.audioTracks||[],subs=video.textTracks||[];
- options('filaAudio','audio',hls?hls.audioTracks:audio,null,hls?hls.audioTrack:Array.from(audio).findIndex(t=>t.enabled),i=>{if(hls)hls.audioTrack=i;else Array.from(audio).forEach((t,n)=>t.enabled=n===i)});
+ if(ours)options('filaAudio','audio',ours,null,film.track,i=>film.setAudio(i));
+ else options('filaAudio','audio',hls?hls.audioTracks:audio,null,hls?hls.audioTrack:Array.from(audio).findIndex(t=>t.enabled),i=>{if(hls)hls.audioTrack=i;else Array.from(audio).forEach((t,n)=>t.enabled=n===i)});
  options('filaSubs','subs',hls?hls.subtitleTracks:subs,'Sin subtítulos',hls?hls.subtitleTrack:Array.from(subs).findIndex(t=>t.mode==='showing'),i=>{if(hls)hls.subtitleTrack=i;else Array.from(subs).forEach((t,n)=>t.mode=n===i?'showing':'disabled')});
  options('filaCalidad','quality',(hls?.levels.length>1?hls.levels:[]).map(l=>({name:l.height?l.height+'p':Math.round(l.bitrate/1000)+' kb/s'})),'Automática',hls&&!hls.autoLevelEnabled?hls.currentLevel:-1,i=>{hls.currentLevel=i});
  $('info').textContent=rows.length?'':(isLive()?'Este canal':'Este video')+' solo trae un audio y no tiene subtítulos.';

@@ -106,9 +106,8 @@ export async function serveLocal(req,res,origin){
    }
    const u=new URL(req.url,origin);
    if(u.origin!==origin){res.writeHead(400);res.end();return}
-   const matroska=/^\/stream\/[^/]+\/(movie|series)\/\d+\.mkv$/i.test(u.pathname);
-   // La página pide ?convertir=1 cuando el navegador no pudo leer el formato original.
-   const mkv=!req.headers['x-kumiki-diagnosis']&&(matroska||u.pathname.startsWith('/stream/')&&u.searchParams.has('convertir'));
+   // La página pide ?convertir=1 solo cuando el navegador no pudo leer el formato original.
+   const mkv=!req.headers['x-kumiki-diagnosis']&&u.pathname.startsWith('/stream/')&&u.searchParams.has('convertir');
    const headers=new Headers({'oai-authenticated-user-id':localUser});
    for(const key of ['content-type','x-kumiki','range','cookie'])if(req.headers[key])headers.set(key,req.headers[key]);
    if(mkv)headers.delete('range');

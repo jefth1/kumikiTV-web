@@ -29,17 +29,23 @@ El servidor solo se conecta a los dominios de esa lista. Sin la lista, quien no 
 
 Para generar el Worker con sus recursos ejecuta node build.mjs. La copia portátil dist/index.html funciona sin instalar paquetes, con acceso directo y las limitaciones de CORS. Usa la página publicada para aprovechar la conexión privada.
 
+## Cómo se reproduce
+
+- TV en vivo: hls.js y mpegts.js.
+- Películas y episodios MP4: el propio navegador.
+- MKV y otros archivos que el navegador no abre solo: `dist/pelicula.js`, un reproductor que corre completo en el navegador. Lee el archivo por partes con una sola conexión, lo reempaqueta sin recomprimir el video y convierte el audio AC3 o E-AC3 si hace falta. Permite adelantar, atrasar, retomar y elegir idioma; si hay audio en español, empieza con ese. Necesita que el proveedor permita pedir partes del archivo.
+
 ## Límites
 
-La versión alojada no convierte códecs. Una pista AC3, un video HEVC o ciertos archivos MKV pueden fallar según el dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
+La versión alojada no recomprime video: una película HEVC (H.265) solo abre si el dispositivo la sabe leer, y el audio DTS no se convierte. En TV en vivo, un canal HEVC o con audio AC3 también depende del dispositivo. Los formatos de TV disponibles dependen de la cuenta. El proveedor puede limitar el número de conexiones, los orígenes y las IP permitidas. Si falla un canal, comprueba que la cuenta no esté en uso en otro reproductor. Los catálogos de más de 16 MiB se intentan descargar por categoría cuando hay categorías disponibles.
 
-El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist Mono incluyen su licencia OFL. Se usan hls.js 1.7.5 y mpegts.js 1.8.2 bajo demanda, con sus licencias en dist/assets.
+El sello y las tipografías se tomaron del proyecto de escritorio. Geist y Geist Mono incluyen su licencia OFL. Se usan bajo demanda hls.js 1.7.5, mpegts.js 1.8.2, y Mediabunny 1.66.7 con su extensión AC3 (MPL 2.0, con decodificador de FFmpeg bajo LGPL 2.1; código fuente en https://github.com/Vanilagy/mediabunny), sin modificar y con sus licencias en dist/assets.
 
 ## Vista local en tiempo real
 
 Con Node.js 22 o posterior, ejecuta `node preview.mjs` desde la raíz del proyecto y abre http://127.0.0.1:8775/. No hace falta instalar dependencias. Los cambios en `dist/estilo.css` se aplican sin recargar la sesión. Al guardar HTML, JavaScript o recursos de la interfaz se recarga la página y la sesión guardada se recupera. Si reinicias la vista local hay que volver a entrar, porque su clave es temporal. Para detener la vista, usa Ctrl+C en la terminal que la inició.
 
-La vista local ejecuta el conector IPTV en tu computadora y usa FFmpeg para convertir a MP4 fragmentado con H.264 y AAC las películas y episodios MKV, y también los videos que el navegador no puede leer (HEVC o audio AC3). La terminal muestra un registro de cada video con su tipo y resultado, sin direcciones ni datos de la cuenta. Para esta función necesitas FFmpeg en el PATH, con soporte para libx264. La conversión se realiza mientras ves el video, con ancho máximo de 1280 píxeles, con la primera pista de audio. Se puede adelantar y atrasar: cada salto pide al proveedor solo la parte necesaria. El video H.264 se pasa sin recomprimir. No se sube el video a GitHub ni se escribe un archivo de video en disco.
+La vista local ejecuta el conector IPTV en tu computadora y usa FFmpeg como respaldo: convierte a MP4 fragmentado con H.264 y AAC las películas, episodios y canales que el navegador no puede leer, como HEVC en un equipo sin soporte. La terminal muestra un registro de cada video con su tipo y resultado, sin direcciones ni datos de la cuenta. Para esta función necesitas FFmpeg en el PATH, con soporte para libx264. La conversión se realiza mientras ves el video, con ancho máximo de 1280 píxeles, con la primera pista de audio. Se puede adelantar y atrasar: cada salto pide al proveedor solo la parte necesaria. El video H.264 se pasa sin recomprimir. No se sube el video a GitHub ni se escribe un archivo de video en disco.
 
 ## Redirecciones de medios
 
