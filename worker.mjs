@@ -200,7 +200,11 @@ async function api(req,env,uid,secure){
  for(const k of ['series_id','category_id','stream_id'])if(/^\d{1,16}$/.test(data[k]))u.searchParams.set(k,data[k]);
  const {r}=await requestProvider(env,u);
  if(!login)return new Response(r.body,{headers:{...headers,'content-type':'application/json','content-security-policy':"default-src 'none'"}});
- const info=JSON.parse(await limited(r,1024*1024)).user_info;
+ const text=await limited(r,1024*1024);
+ // Algunos paneles contestan con una página HTML y un código, en vez de JSON, cuando rechazan la cuenta.
+ if(/\bINVALID_CREDENTIALS\b/.test(text))deny('Ese usuario o contraseña no coincide. Revísalos e intenta otra vez.',401,{vencida:data.action==='renew'});
+ if(/^\s*</.test(text)&&/\b(EXPIRED|BANNED|DISABLED)\b/.test(text))deny('Tu cuenta no está activa. Escríbele a quien te la activó para renovarla.',403);
+ const info=JSON.parse(text).user_info;
  if(String(info?.auth)!=='1')deny('Ese usuario o contraseña no coincide. Revísalos e intenta otra vez.',401,{vencida:data.action==='renew'});
  if(info.status&&!/^active$/i.test(info.status))deny('Tu cuenta no está activa. Escríbele a quien te la activó para renovarla.',403);
  passed();
