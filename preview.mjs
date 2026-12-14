@@ -1,5 +1,5 @@
 // Vista de desarrollo. Solo se sirven los archivos públicos de la interfaz.
-import {serveLocal} from './local-video.mjs';
+import {serveLocal,serveInput} from './local-video.mjs';
 import {createServer} from 'node:http';
 import {watch} from 'node:fs';
 import {readFile, lstat} from 'node:fs/promises';
@@ -37,6 +37,7 @@ const server=createServer(async(req,res)=>{
  const send=(code,type,body)=>{res.writeHead(code,{'Content-Type':type});res.end(body)};
  if(req.headers.host!==host+':'+port||req.headers['sec-fetch-site']==='cross-site'&&req.headers['sec-fetch-mode']!=='navigate')return send(403,'text/plain','Acceso local');
  const path=req.url.split('?')[0];
+ if(path.startsWith('/entrada/'))return serveInput(req,res);
  if(path==='/api'||path.startsWith('/stream/')||path.startsWith('/segment/'))return serveLocal(req,res,'http://'+host+':'+port);
  if(!['GET','HEAD'].includes(req.method))return send(405,'text/plain','');
  if(path==='/__cambios'){

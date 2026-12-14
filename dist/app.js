@@ -632,7 +632,24 @@ function library(file,name){
  });
 }
 const isLive=()=>current?.kind==='live';
-function vod(){return !transport&&!isLive()&&Number.isFinite(video.duration)&&video.duration>0&&!hls?.latestLevelDetails?.live}
+// Una película convertida llega como un flujo que empieza donde se pidió: "shift" es ese punto y
+// "total" lo que dura completa. En los demás videos el navegador ya sabe las dos cosas.
+let converted='',shift=0,total=0,goal=null,seekTimer;
+function position(){return goal??shift+video.currentTime}
+function length(){return converted?total:video.duration}
+function vod(){return !transport&&!isLive()&&(converted?total>0:Number.isFinite(video.duration)&&video.duration>0)&&!hls?.latestLevelDetails?.live}
+function seekTo(at){
+ at=Math.max(0,Math.min(length()-1,at));
+ if(!converted){video.currentTime=at;return}
+ // Varios saltos seguidos se juntan en uno solo.
+ goal=at;showTime();clearTimeout(seekTimer);
+ seekTimer=setTimeout(()=>playFrom(at),450);
+}
+function playFrom(at){
+ goal=null;shift=Math.floor(at);showTime();say('Cargando…');
+ video.src=converted+'&desde='+shift;play();
+ clearTimeout(loadTimer);loadTimer=setTimeout(()=>{note(504);fail()},40000);
+}
 // Números y cambio de canal solo valen en TV en vivo: en una película harían perder lo que se ve.
 function zappable(){return queue.length>1&&(isLive()||!current?.kind&&!vod())}
 // Permiso para video sin cifrar: se recuerda solo si la persona pidió recordar la cuenta.
@@ -646,7 +663,9 @@ function sources(item){
  const only=unencrypted||!account.direct()||localMode||account.relayed()&&item.kind==='live';
  const list=exts.flatMap(ext=>(only?[true]:account.relayed()?[true,false]:[false,true]).map(via=>({ext,via})));
  // En la computadora local, FFmpeg convierte lo que el navegador no sabe leer.
- if(localMode)list.push({ext:item.kind==='live'?'ts':item.ext,via:true,convert:true});
+ const ours={ext:item.kind==='live'?'ts':item.ext,via:true,convert:true};
+ if(localMode&&item.kind!=='live'&&!/^(mp4|m4v|webm|m3u8)$/i.test(item.ext))return [ours];
+ if(localMode)list.push(ours);
  return list;
 }
 async function resolveSource(plan,signal){
@@ -660,7 +679,8 @@ async function resolveSource(plan,signal){
 }
 function reset(){
  token++;
- for(const t of [loadTimer,slowTimer,numberTimer,hideTimer,audioTimer])clearTimeout(t);
+ converted='';shift=total=0;goal=null;
+ for(const t of [seekTimer,loadTimer,slowTimer,numberTimer,hideTimer,audioTimer])clearTimeout(t);
  clearInterval(nextTimer);$('siguiente').hidden=true;digits='';
  video.onerror=video.onwaiting=video.onplaying=video.onloadedmetadata=video.oncanplay=video.onended=null;
  connectAbort?.abort();
@@ -769,12 +789,13 @@ async function start(item,items,from='',again=false){
  say(item.kind==='live'?'Abriendo canal…':'Abriendo…');reveal();
  if(!again||document.activeElement===document.body)focusOn(video);
  const wait=ms=>{clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(id===token){note(504);fail()}},ms)};
- wait(variants[attempt]?.convert?25000:13000);
+ wait(variants[attempt]?.convert?40000:13000);
  slowTimer=setTimeout(()=>{if(id===token&&!connected)say(isLive()&&queue.length>1?'Está tardando. Con ↑ y ↓ puedes probar otro canal.':'Está tardando más de lo normal…')},7000);
  let resumed='';
+ const mark=progress.get(item.url);
  video.onloadedmetadata=()=>{
-   const mark=progress.get(item.url);
    player.classList.toggle('conTiempo',vod());
+   if(converted)return;
    if(!mark||!vod()||mark.at>video.duration*.95||!video.seekable.length||video.seekable.end(video.seekable.length-1)<mark.at)return;
    video.currentTime=mark.at;resumed='Continúa donde ibas · '+fmt(mark.at);
  };
@@ -791,7 +812,12 @@ async function start(item,items,from='',again=false){
  };
  video.oncanplay=()=>{if(video.paused&&id===token&&!connected){clearTimeout(loadTimer);clearTimeout(slowTimer)}};
  video.onwaiting=()=>{if(!video.paused&&id===token){if(connected)say('Cargando…');wait(connected?20000:13000)}};
- video.onended=()=>{if(id===token)ended()};
+ video.onended=()=>{
+   if(id!==token||goal!==null)return;
+   // Si el flujo convertido se cortó antes del final, se retoma en el mismo punto.
+   if(converted&&total&&position()<total-20&&drops<3){drops++;playFrom(position());return}
+   ended();
+ };
  let checking=false;
  const broken=code=>{if(checking||id!==token)return;checking=true;diagnose(src,id,code)};
  let src;
@@ -827,6 +853,16 @@ async function start(item,items,from='',again=false){
        engine.loadSource(src.src);engine.attachMedia(video);return;
      }
      if(!native){note(0,true);fail();return}
+   }
+   if(src.convert&&!isLive()){
+     const reply=await fetch(src.src+'&datos=1',{signal:abort.signal,cache:'no-store'});
+     const data=await reply.json().catch(()=>null);
+     if(id!==token)return;
+     if(data?.vencida){expire(data.error);return}
+     if(!reply.ok){note(reply.status,reply.status===415);fail();return}
+     converted=src.src;total=data.total;
+     if(mark&&mark.at<total*.95){shift=mark.at;resumed='Continúa donde ibas · '+fmt(mark.at)}
+     video.src=src.src+'&desde='+shift;play(id);return;
    }
    video.src=src.src;play(id);
  }catch(e){
@@ -870,9 +906,9 @@ let noted=0;
 function noteProgress(now=false){
  if(!connected||!['vod','episode'].includes(current?.kind)||!vod()||!now&&Date.now()-noted<10000)return;
  noted=Date.now();
- const at=Math.floor(video.currentTime),total=Math.floor(video.duration);
- if(at>total*.95)progress.delete(current.url);
- else if(at>=30){progress.delete(current.url);progress.set(current.url,{at,total,item:slim(current)})}
+ const at=Math.floor(position()),all=Math.floor(length());
+ if(at>all*.95)progress.delete(current.url);
+ else if(at>=30){progress.delete(current.url);progress.set(current.url,{at,total:all,item:slim(current)})}
  else return;
  if(remembered)store.set('avance.'+account.id,[...progress].slice(-200));
 }
@@ -916,7 +952,7 @@ function navigate(by){
  if(queue.length>1)start(queue[(queue.indexOf(current)+by+queue.length)%queue.length],queue,openedFrom);
 }
 $('prev').onclick=()=>navigate(-1);$('next').onclick=()=>navigate(1);
-function skip(by){if(vod()){video.currentTime=Math.max(0,Math.min(video.duration-1,video.currentTime+by));reveal()}}
+function skip(by){if(vod()){seekTo(position()+by);reveal()}}
 $('menos').onclick=()=>skip(-10);$('mas').onclick=()=>skip(10);
 // Lista lateral: cambiar de canal sin cortar lo que se ve.
 function openGuide(){
@@ -981,14 +1017,19 @@ video.ontimeupdate=()=>{
  if(!video.currentSrc)return;
  const film=vod();player.classList.toggle('conTiempo',film);
  if(film){
-   if(document.activeElement!==$('seek')||!dragging)$('seek').value=1000*video.currentTime/video.duration;
-   $('tiempo').textContent=fmt(video.currentTime);$('duracion').textContent=fmt(video.duration);
+   showTime();
  }else $('tiempo').textContent=video.readyState?'En vivo':'';
  noteProgress();
 };
+function showTime(){
+ const at=position(),all=length();
+ if(!dragging)$('seek').value=1000*at/all;
+ $('seek').setAttribute('aria-valuetext',fmt(at)+' de '+fmt(all));
+ $('tiempo').textContent=fmt(at);$('duracion').textContent=fmt(all);
+}
 let dragging=false;
 $('seek').onpointerdown=()=>{dragging=true};$('seek').onpointerup=$('seek').onpointercancel=()=>{dragging=false};
-$('seek').oninput=e=>{if(vod())video.currentTime=video.duration*e.target.value/1000};
+$('seek').oninput=e=>{if(vod())seekTo(length()*e.target.value/1000)};
 $('full').onclick=async()=>{
  try{
    if(document.fullscreenElement)await document.exitFullscreen();

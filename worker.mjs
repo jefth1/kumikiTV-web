@@ -118,15 +118,27 @@ async function sessionCipher(env,id){
   }
  };
 }
+// Servidores de video que hace poco no aceptaron HTTPS, para no esperarlos en cada intento.
+const insecure=new Map();
 async function requestProvider(env,url,media=false,range='',session=null){
- let upgraded=false;
+ let upgraded=false,fallback='';
  const h={'User-Agent':'kumikiTV/1.0','Accept':'*/*'};
  if(media&&/^bytes=\d*-\d*$/.test(range))h.Range=range;
  for(let hop=0;hop<5;hop++){
    const u=media?mediaTarget(url,new URL(url),session):check(url);
-   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),media?18000:40000);
+   if(upgraded&&!fallback&&insecure.get(u.host)>Date.now())deny('El proveedor envió una señal HTTP y su servidor no aceptó HTTPS.',426);
+   // Si HTTPS no responde en el puerto que dio el proveedor, se prueba el puerto normal de HTTPS.
+   const second=()=>{
+     if(!upgraded)return false;
+     if(!fallback&&u.port){fallback=u.host;u.port='';url=u.href;return true}
+     insecure.set(fallback||u.host,Date.now()+10*60000);
+     if(insecure.size>500)insecure.delete(insecure.keys().next().value);
+     return false;
+   };
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),upgraded?5000:media?18000:40000);
    let r;
    try{r=await (env.requestUpstream||fetch)(u,{method:'GET',headers:h,redirect:'manual',signal:ctrl.signal,cache:'no-store'})}catch{
+     if(second())continue;
      if(upgraded)deny('El proveedor envió una señal HTTP y su servidor no aceptó HTTPS.',426);
      if(media)deny('No se pudo conectar de forma segura al servidor de video.',ctrl.signal.aborted?504:525);
      deny('No pudimos conectarnos a tu servicio. Revisa tu internet o intenta en unos minutos.',502);
@@ -143,6 +155,7 @@ async function requestProvider(env,url,media=false,range='',session=null){
     const blocked=media&&r.status===403&&/^[\d.]+$/.test(u.hostname)&&/\b1003\b/.test(await limited(r,4096).catch(()=>''));
     if(blocked)deny('La web publicada no puede abrir el servidor de video de este proveedor.',421);
     await r.body?.cancel().catch(()=>{});
+    if(second())continue;
     if(upgraded)deny('La señal redirige a HTTP y el servidor rechazó HTTPS (código '+r.status+').',426);
     if([401,403].includes(r.status))deny(media?'Tu servicio no dejó abrir este video. Puede haber otra pantalla usando tu cuenta.':'Ese usuario o contraseña no coincide. Revísalos e intenta otra vez.',r.status);
     if(media)console.info('kumiki:upstream:'+r.status);
